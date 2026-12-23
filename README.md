@@ -1,0 +1,199 @@
+# 蜥蜴拾错 · Lizard ErrorPicker v1.2
+
+本地优先的 Android 错题本：家长拍摄整张试卷，在错题题号前/题号上画红圈，App 以红圈为锚点定位题号、定位整题边界并裁剪整道错题；识别不准时可用**套索**手动圈选修正。四个板块：拍照识题 / 错题原题 / 举一反三练习 / 知识点讲解，核心流程完全离线可用。
+
+> 产品需求与验收见 `docs/验收报告.md`。
+
+---
+
+## 1. 技术栈（硬约束均已落地）
+
+| 层 | 实现 |
+|---|---|
+| UI | Kotlin + Jetpack Compose + Material 3 + Navigation-Compose |
+| 数据库 | Room / SQLite（11 张表，见 `data/model/Entities.kt`） |
+| 图片 | App 私有目录 `filesDir/images/<childId>/<questionId>/`，DB 只存路径，导出打包 zip |
+| 红圈检测 | OpenCV（`org.opencv:opencv:4.10.0`）：HSV 红色双段阈值 + 形态学开闭 + 轮廓圆度/面积/长宽比过滤红叉与批改线；native 不可用时自动回退纯 Kotlin 连通域实现 |
+| OCR/版面 | 本地中文印刷体 OCR **可插拔接口**（`domain/ocr/OcrEngine.kt`），模型目录 `app/src/main/assets/ocr_models/`；未放模型时按低置信度降级 |
+| 套索修正 | Compose Canvas 采集归一化多边形 → `domain/crop/LassoProcessor.kt` 几何处理 → `BitmapCropper` 掩膜/外接矩形裁剪 |
+| 后台任务 | WorkManager `CoroutineWorker`，指数退避重试，失败保留草稿与原图 |
+| 练习 | 本地题库匹配 3—5 题 + 手动/导入；不本地生成 |
+| 讲解 | 预置/导入讲解卡；不本地生成 |
+| 构建 | Gradle Wrapper（8.9）+ AGP 8.5.2 + Kotlin 2.0.21，`./gradlew assembleDebug` 产出 debug APK |
+| 包名 | `com.lizard.errorpicker` |
+
+---
+
+## 2. 目录结构
+
+```
+lizard-errorpicker/
+├── README.md  build.gradle.kts  settings.gradle.kts  gradle.properties  local.properties
+├── gradlew  gradlew.bat  gradle/wrapper/…
+├── app/
+│   ├── build.gradle.kts  proguard-rules.pro
+│   └── src/
+│       ├── main/AndroidManifest.xml
+│       ├── main/java/com/lizard/errorpicker/
+│       │   ├── App.kt  MainActivity.kt
+│       │   ├── data/
+│       │   │   ├── model/{Enums,Models,Entities}.kt
+│       │   │   ├── db/{Converters,Daos,AppDatabase}.kt
+│       │   │   ├── repository/AppRepository.kt
+│       │   │   ├── storage/ImageStorage.kt
+│       │   │   ├── prefs/AppPrefs.kt
+│       │   │   ├── backup/BackupManager.kt
+│       │   │   └── seed/SeedData.kt
+│       │   ├── domain/
+│       │   │   ├── redcircle/RedCircleDetector.kt      # OpenCV + 纯 Kotlin 兜底
+│       │   │   ├── ocr/OcrEngine.kt                    # 本地/云端可插拔
+│       │   │   ├── quality/QualityChecker.kt
+│       │   │   ├── layout/LayoutAnalyzer.kt            # 题号解析/分栏
+│       │   │   ├── crop/LassoProcessor.kt              # 套索几何核心
+│       │   │   ├── crop/BitmapCropper.kt
+│       │   │   ├── crop/QuestionCropper.kt             # 边界定位 + 红圈合并
+│       │   │   ├── pipeline/RecognitionPipeline.kt     # 识别流水线
+│       │   │   ├── practice/PracticeMatcher.kt
+│       │   │   └── explanation/ExplanationManager.kt
+│       │   ├── work/{DraftStore,RecognitionWorker,WorkScheduler}.kt
+│       │   └── ui/
+│       │       ├── theme/  common/  nav/AppNav.kt  AppViewModel.kt
+│       │       ├── home/HomeScreen.kt
+│       │       ├── camera/{CameraScreen,CameraViewModel}.kt
+│       │       ├── confirm/{ConfirmScreen,ConfirmViewModel,LassoCanvas,ConfirmToolbar}.kt
+│       │       ├── questions/{QuestionsScreen,QuestionDetailScreen}.kt
+│       │       ├── practice/{PracticeScreen,PracticeSessionScreen}.kt
+│       │       ├── knowledge/{KnowledgeScreen,KnowledgeDetailScreen}.kt
+│       │       ├── profile/ProfileScreen.kt
+│       │       └── onboarding/OnboardingScreen.kt
+│       ├── main/assets/
+│       │   ├── ocr_models/README.txt
+│       │   ├── knowledge_cards/knowledge_cards.json
+│       │   ├── practice_bank/practice_bank.json
+│       │   └── templates/*.json
+│       └── test/java/com/lizard/errorpicker/*Test.kt   # 21 个单元测试
+├── samples/           # 题库/讲解/模板/测试样本说明
+├── docs/              # 验收报告、已知限制与后续迭代
+└── dist/              # 构建产物 apk 拷贝
+```
+
+---
+
+## 3. 环境与编译
+
+### 3.1 环境要求
+- JDK 17+（本沙箱：JDK 21，`/usr/local/java`）
+- Android SDK：Platform 34 + Build-Tools 34.0.0；Platform-Tools
+- Gradle Wrapper 8.9（首次自动下载）
+
+### 3.2 本沙箱（aarch64 / openEuler）构建说明
+Google 官方 `build-tools`/`aapt2` 仅提供 x86_64 版，而本机为 aarch64，直接构建会报 `aapt2: cannot execute binary file`。仓库已做如下适配（换到标准 x86_64 开发机时删除即可）：
+- `gradle.properties`：`android.aapt2FromMavenOverride=/workspace/.gradle-dist/sdk-tools-aarch64/build-tools/aapt2`（aarch64 静态 aapt2）
+- `local.properties`：`sdk.dir=/workspace/.android-sdk`
+- 已用 aarch64 版 `aapt2/zipalign/aapt/aidl` 覆盖 `$ANDROID_HOME/build-tools/34.0.0/` 下同名 x86_64 二进制
+
+工具链缓存均放在工程外，避免污染工程目录：`/workspace/.android-sdk`、`/workspace/.gradle-home`、`/workspace/.gradle-dist`。
+
+### 3.3 编译命令
+```bash
+export JAVA_HOME=/usr/local/java
+export ANDROID_HOME=/workspace/.android-sdk
+export ANDROID_SDK_ROOT=/workspace/.android-sdk
+export GRADLE_USER_HOME=/workspace/.gradle-home
+./gradlew assembleDebug
+```
+产物：
+- `app/build/outputs/apk/debug/app-debug.apk`
+- 另拷贝一份到 `dist/app-debug.apk`
+
+单元测试：
+```bash
+./gradlew testDebugUnitTest   # 21 个用例（套索几何/题号解析/边界裁剪/练习匹配）
+```
+
+---
+
+## 4. 模型放置（本地 OCR）
+把本地中文印刷体 OCR 模型放到 `app/src/main/assets/ocr_models/`（如 `ocr_det.tflite`、`ocr_rec.tflite`、`ocr_keys.txt`），并在 `domain/ocr/OcrEngine.kt` 的 `LocalOcrEngine.recognize()` 中接入推理（PaddleOCR-Mobile / Tesseract / ONNX Runtime 均可）。
+
+**未放模型时**：`LocalOcrEngine.isAvailable()` 返回 false，识别返回空版面，App 明确提示“未能识别题目文字”，并提供「重试 / 套索圈选 / 手动录入」三个出口——**不臆造识别能力**。红圈检测不依赖 OCR，由 OpenCV 独立完成。
+
+云端 OCR/LLM 仅在 `CloudOcrEngine` 预留接口，默认关闭，不纳入离线 MVP。
+
+---
+
+## 5. 导入格式
+
+### 5.1 练习题库（JSON 数组）
+字段：`itemId, subject, knowledgePoint, grade, type(CHOICE/FILL_BLANK/CALCULATION/SUBJECTIVE/OTHER), difficulty(BASIC/CONSOLIDATE/IMPROVE), stem, options[], answer, explanation`
+- 示例与模板：`samples/practice_bank.json`、`assets/templates/practice_bank_template.json`
+- 匹配规则：按错题知识点（+学科）匹配，取 3—5 题，覆盖基础/巩固/提升；无匹配提示“暂无匹配题目，可手动添加或导入”。
+
+### 5.2 讲解卡（JSON 数组）
+字段：`cardId, subject, knowledgePoint, title, concept, steps, tips, pitfalls, examples, grade`
+- 示例与模板：`samples/knowledge_cards.json`、`assets/templates/knowledge_cards_template.json`
+
+两个 JSON 也可直接替换 `assets/knowledge_cards/`、`assets/practice_bank/` 下同名文件，首次启动自动入库（`SeedData`）。
+
+### 5.3 备份/恢复
+“我的 → 导出备份(zip)”打包数据库文件 + 私有目录图片；“导入恢复”解压覆盖（会关闭并重建数据库连接）。
+
+---
+
+## 6. 数据模型
+
+`ParentProfile`、`ChildProfile`、`Question`、`QuestionImage`(含 `lassoPolygons: List<LassoPolygon>`)、`KnowledgePoint`、`KnowledgeCard`、`PracticeBankItem`、`PracticeSet`/`PracticeItem`/`Attempt`、`ExplanationFavorite`。
+
+`lassoPolygons` 以 JSON 持久化（`Converters.kt`），结构见下方定义：
+```json
+{"id":"uuid","type":"freehand|rect|ellipse","points":[[0.12,0.34],...],"bounds":{"left":0.12,"top":0.30,"right":0.90,"bottom":0.55},"action":"replace|add|split"}
+```
+坐标统一为归一化比例（0—1），兼容不同分辨率。
+
+---
+
+## 7. 核心业务流程
+
+整页照片 → 质量检测（模糊/反光/过暗/倾斜/边缘缺失）→ 整页 OCR/版面分析（文本行/题号/选项/分栏）→ 红圈检测（排除红叉/批改线）→ 红圈—题号关联（支持 `1.`/`1、`/`(1)`/`（1）`/`一、`）→ 题目边界定位（起始=题号行；结束=下一题号/页底/分栏边界取最早）→ 整题裁剪（含题号、题干、选项、公式、图形、上下文）→ 多题按阅读顺序排序、重叠红圈合并去重 → 人工确认（低置信度橙色“请确认”）→ 保存。全链路**不静默入库**。
+
+代码入口：`domain/pipeline/RecognitionPipeline.kt` + `domain/crop/QuestionCropper.kt`。
+
+---
+
+## 8. 套索手动修正（v1.2 验收重点）
+
+- 入口：确认页工具栏「套索」；首次进入显示轻量提示“识别不准？用「套索」自己圈”。
+- 模式：**自由曲线**（手指拖动采点、松手自动闭合）/ **矩形** / **椭圆**。套索模式下隐藏其他工具，顶部切换模式，底部“撤销/重做/清除/完成”。
+- 绘制时实时半透明高亮，闭合后显示边界（紫线）。
+- 完成后弹窗：**裁剪为错题 / 替换当前裁剪 / 补充为新错题 / 取消**。
+- 支持撤销、重做、清除、编辑顶点（`LassoProcessor.moveVertex/nearestVertex`）。
+- 套索结果可与现有裁剪框叠加，“替换/新增”由用户选择；坐标归一化存储。
+- 套索是手动兜底，不替代红圈识别，两者可并存；圈选后仍进入人工确认再保存。
+- 错题详情页「套索重新裁剪」可对既有错题再次套索重裁（更新原题，不新增）。
+
+核心类：`domain/crop/LassoProcessor.kt`、`ui/confirm/LassoCanvas.kt`、`ui/confirm/ConfirmToolbar.kt`。
+
+---
+
+## 9. 前端易用性
+- 底部四入口：拍照 / 错题 / 练习 / 讲解；首页顶部孩子切换器（头像/姓名/年级），1 次点击切换、数据隔离、记住上次选择。
+- 主按钮 ≥48dp、唯一醒目；拍照→确认→保存 ≤3 步。
+- 识别中显示“检测红圈 → 识别题号 → 裁剪题目”进度；低置信度橙色“请确认”。
+- 空态均带下一步按钮（去拍照/手动添加/导入题库）；识别失败三出口（重试/套索/手动录入）。
+- 删除二次确认；首次启动 3 步引导；支持无网络离线使用。
+
+---
+
+## 10. 测试与自测
+- 单元测试 21 个：`LassoProcessorTest`(11)、`LayoutAnalyzerTest`(4)、`QuestionCropperTest`(4)、`PracticeMatcherTest`(2)，全部通过。
+- 构建：`./gradlew assembleDebug` → BUILD SUCCESSFUL。
+- 套索自测结论见 `docs/验收报告.md`。
+
+---
+
+## 11. 约束与边界（诚实声明）
+- 本地**不自动生成**高质量练习/讲解；练习来自本地题库匹配与手动/导入，讲解来自预置/导入讲解卡。
+- 未放置本地 OCR 模型时不提供文字识别，按要求降级为人工确认/套索/手动录入。
+- 云端能力仅预留接口，默认关闭，不纳入 MVP 验收。
+
+详见 `docs/已知限制与后续迭代.md`。

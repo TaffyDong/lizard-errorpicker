@@ -1,0 +1,14 @@
+[
+  {
+    "cardId": "自定义唯一ID(可留空自动生成)",
+    "subject": "数学",
+    "knowledgePoint": "知识点名称",
+    "title": "讲解卡标题",
+    "concept": "概念/思路",
+    "steps": "解题步骤",
+    "tips": "技巧口诀",
+    "pitfalls": "易错点",
+    "examples": "典型例题",
+    "grade": "三年级"
+  }
+]

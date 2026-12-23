@@ -1,0 +1,18 @@
+{
+  "_说明": "示例：一页试卷识别后期望的 OCR 文本行结构（供测试/联调参考）。坐标均为归一化 0-1。points 为红圈中心与半径。",
+  "page": { "width": 1242, "height": 1754 },
+  "lines": [
+    { "text": "1. 计算：28 + 35 =", "left": 0.08, "top": 0.10, "right": 0.6, "bottom": 0.14, "confidence": 0.98 },
+    { "text": "A. 53  B. 63  C. 62  D. 73", "left": 0.10, "top": 0.18, "right": 0.9, "bottom": 0.22, "confidence": 0.95 },
+    { "text": "2. 用简便方法计算：25×12 + 25×8", "left": 0.08, "top": 0.40, "right": 0.9, "bottom": 0.44, "confidence": 0.97 },
+    { "text": "3. 填空：46 + 27 = ____", "left": 0.08, "top": 0.70, "right": 0.7, "bottom": 0.74, "confidence": 0.96 }
+  ],
+  "redCircles": [
+    { "centerX": 0.10, "centerY": 0.12, "radiusX": 0.03, "radiusY": 0.02, "confidence": 0.92, "note": "画在题号1上" },
+    { "centerX": 0.10, "centerY": 0.72, "radiusX": 0.03, "radiusY": 0.02, "confidence": 0.9, "note": "画在题号3上" }
+  ],
+  "expectedCrops": [
+    { "numberText": "1", "top": 0.088, "bottom": 0.396 },
+    { "numberText": "3", "top": 0.688, "bottom": 1.0 }
+  ]
+}

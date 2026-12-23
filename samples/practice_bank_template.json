@@ -1,0 +1,14 @@
+[
+  {
+    "itemId": "自定义唯一ID(可留空自动生成)",
+    "subject": "数学",
+    "knowledgePoint": "知识点名称（需与错题知识点一致才能匹配）",
+    "grade": "三年级",
+    "type": "CHOICE | FILL_BLANK | CALCULATION | SUBJECTIVE | OTHER",
+    "difficulty": "BASIC | CONSOLIDATE | IMPROVE",
+    "stem": "题干内容",
+    "options": ["选项A内容", "选项B内容", "选项C内容", "选项D内容"],
+    "answer": "B 或具体答案文本",
+    "explanation": "分步解析"
+  }
+]

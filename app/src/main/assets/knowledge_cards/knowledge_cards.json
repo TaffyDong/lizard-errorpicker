@@ -1,0 +1,74 @@
+[
+  {
+    "cardId": "kc_math_add_carry",
+    "subject": "数学",
+    "knowledgePoint": "两位数进位加法",
+    "title": "两位数进位加法",
+    "concept": "相同数位对齐，从个位算起；个位相加满十，向十位进一。",
+    "steps": "1. 个位对齐相加；2. 个位满十写个位、向十位进 1；3. 十位相加并加上进位数。",
+    "tips": "先算个位，进位别忘记加。",
+    "pitfalls": "忘记加进位数；数位没有对齐。",
+    "examples": "37 + 45：个位 7+5=12 写 2 进 1，十位 3+4+1=8，结果 82。",
+    "grade": "一年级"
+  },
+  {
+    "cardId": "kc_math_distributive",
+    "subject": "数学",
+    "knowledgePoint": "乘法分配律",
+    "title": "乘法分配律",
+    "concept": "两个数的和与一个数相乘，可以分别相乘再相加：a×(b+c)=a×b+a×c。",
+    "steps": "1. 找公因数；2. 提取公因数；3. 括号内先算再乘。",
+    "tips": "看到相同因数就想到提取公因数。",
+    "pitfalls": "只乘了其中一项；符号错误。",
+    "examples": "25×12 + 25×8 = 25×(12+8)=25×20=500。",
+    "grade": "四年级"
+  },
+  {
+    "cardId": "kc_math_fraction_add",
+    "subject": "数学",
+    "knowledgePoint": "分数加法",
+    "title": "异分母分数加法",
+    "concept": "异分母分数相加，先通分再按同分母分数相加。",
+    "steps": "1. 找最小公倍数通分；2. 分子相加；3. 结果约分。",
+    "tips": "先通分，再相加，最后约分。",
+    "pitfalls": "分母直接相加；忘记约分。",
+    "examples": "1/2 + 1/3 = 3/6 + 2/6 = 5/6。",
+    "grade": "五年级"
+  },
+  {
+    "cardId": "kc_cn_fix_sentence",
+    "subject": "语文",
+    "knowledgePoint": "修改病句",
+    "title": "常见病句类型与修改",
+    "concept": "常见病句：成分残缺、搭配不当、语序不当、重复啰嗦、前后矛盾。",
+    "steps": "1. 读句子找毛病；2. 判断病句类型；3. 对症修改，保持原意。",
+    "tips": "先找主干（谁、做什么），再检查修饰成分。",
+    "pitfalls": "改动过大改变原意；漏改或改错。",
+    "examples": "“我们要养成认真读书。”成分残缺，改为“我们要养成认真读书的习惯。”",
+    "grade": "三年级"
+  },
+  {
+    "cardId": "kc_cn_summary",
+    "subject": "语文",
+    "knowledgePoint": "概括段落大意",
+    "title": "概括段落大意的方法",
+    "concept": "抓住中心句和关键词语，用简练的话概括段落主要内容。",
+    "steps": "1. 通读段落；2. 找中心句或关键词；3. 用“谁 + 做了什么 + 结果”概括。",
+    "tips": "有中心句直接借用，没有就自己归纳。",
+    "pitfalls": "罗列细节，抓不住重点；语言太啰嗦。",
+    "examples": "写人段落可概括为“谁在什么情况下做了什么，表现了什么品质”。",
+    "grade": "四年级"
+  },
+  {
+    "cardId": "kc_en_third_person",
+    "subject": "英语",
+    "knowledgePoint": "一般现在时第三人称单数",
+    "title": "一般现在时第三人称单数",
+    "concept": "主语是第三人称单数（he/she/it）时，动词一般加 -s 或 -es。",
+    "steps": "1. 判断主语是否第三人称单数；2. 动词按规则加 -s/-es；3. 否定用 doesn't + 动词原形。",
+    "tips": "第三人称单数，动词要“穿 s 衣”。",
+    "pitfalls": "忘记加 s；否定句后动词还原原形。",
+    "examples": "He goes to school every day. She doesn't like coffee.",
+    "grade": "五年级"
+  }
+]
