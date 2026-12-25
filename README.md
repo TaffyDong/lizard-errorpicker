@@ -1,8 +1,10 @@
-# 蜥蜴拾错 · Lizard ErrorPicker v1.2
+# 蜥蜴拾错 · Lizard ErrorPicker v1.3
 
 本地优先的 Android 错题本：家长拍摄整张试卷，在错题题号前/题号上画红圈，App 以红圈为锚点定位题号、定位整题边界并裁剪整道错题；识别不准时可用**套索**手动圈选修正。四个板块：拍照识题 / 错题原题 / 举一反三练习 / 知识点讲解，核心流程完全离线可用。
 
 > 产品需求与验收见 `docs/验收报告.md`。
+
+> ⚠️ **重要（许可）**：内置 OCR 模型权重为 **OpenRAIL-M (Modified)** 许可，**对外发布 / 商用前须完成法务确认**（可再分发但附 Share-Alike、商业营收限制、须随附许可与 NOTICE），否则须替换为可完全自由再分发的模型。详见 **第 12 节「许可、来源与使用限制」**。
 
 ---
 
@@ -118,7 +120,7 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 已接入 **Indra OCR v1.2.0**（Datalab / radianceskills）ONNX 管线，随 APK 内置、100% 离线，运行期不联网：
 - 检测 `det.onnx` → 区域裁剪 → 路由 `mathcls.onnx` → 文本 `rec_cjk.onnx`(+`keys.txt`) / 公式 `math_enc.onnx` + `math_dec_init/step.onnx`(→LaTeX) → 排序拼接。
 - 模型目录 `app/src/main/assets/ocr_models/`，校验清单 `models.sha256`（加载时校验 SHA256）。
-- 张量规格与文件名映射见 `docs/OcrModelSpec.md`；许可与来源见 `MODEL_LICENSES.md`（权重为 AI PUBS OpenRAIL-M(Modified)，对外发布前须确认合规）。
+- 张量规格与文件名映射见 `docs/OcrModelSpec.md`；许可与来源见 `MODEL_LICENSES.md`（权重为 AI PUBS **OpenRAIL-M (Modified)**，对外发布/商用前须法务确认，详见第 12 节）。
 - 运行时 `com.microsoft.onnxruntime:onnxruntime-android:1.18.0`，`.onnx` 不压缩；默认仅保留 `arm64-v8a`。
 
 **依然诚实降级**：模型缺失/损坏/SHA256 不符/推理异常时，`LocalOcrEngine.isAvailable()` 返回 false，`recognize()` 返回空版面，App 提示“未能识别题目文字”，提供「重试 / 套索圈选 / 手动录入」——不崩溃、不伪造结果。红圈检测不依赖 OCR（OpenCV 独立完成）。可用 `LocalOcrEngine(context, enableOnnx = false)` 关闭 OCR 回滚为空实现。
@@ -190,7 +192,7 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 ---
 
 ## 10. 测试与自测
-- 单元测试 21 个：`LassoProcessorTest`(11)、`LayoutAnalyzerTest`(4)、`QuestionCropperTest`(4)、`PracticeMatcherTest`(2)，全部通过。
+- 单元测试 28 个（含 OCR `OcrOnnxTest` 7）：`LassoProcessorTest`(11)、`LayoutAnalyzerTest`(4)、`QuestionCropperTest`(4)、`PracticeMatcherTest`(2)，全部通过。
 - 构建：`./gradlew assembleDebug` → BUILD SUCCESSFUL。
 - 套索自测结论见 `docs/验收报告.md`。
 
@@ -202,3 +204,28 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 - 云端能力仅预留接口，默认关闭，不纳入 MVP 验收。
 
 详见 `docs/已知限制与后续迭代.md`。
+
+---
+
+## 12. 许可、来源与使用限制（重要）
+
+本项目**自身源码**可正常使用；但**内置 OCR 权重模型**有独立的来源与许可约束，直接决定能否对外发布/商用，务必知悉：
+
+- **模型来源**：Indra OCR v1.2.0（Datalab / radianceskills），权重来自 AI PUBS。
+- **模型许可**：**OpenRAIL-M (Modified)** —— *允许再分发，但附强制条件*：
+  1. **Share-Alike（相同方式共享）**：再分发及其衍生作品须沿用同等许可；
+  2. **商业营收限制**：对商业用途与营收存在使用限制（详见 `MODEL_LICENSES.md` 与随包 `assets/ocr_models/MODEL-LICENSE.txt`）；
+  3. **署名与随附**：分发时必须随附完整许可证、`NOTICE.txt` 及相应署名。
+- **发布前必读**：**对外公开发布 / 商业使用前，必须先完成法务确认**；若无法接受上述条件，**必须替换为可完全自由再分发的模型**，否则不得打包分发。OCR、存储、可选云端接口均可替换。
+- **随包许可文件**：`assets/ocr_models/MODEL-LICENSE.txt`（OpenRAIL-M 全文）、`assets/ocr_models/NOTICE.txt`（引擎 Apache-2.0 署名 + 权重来源/许可）；汇总见根目录 `MODEL_LICENSES.md`。
+- **运行时依赖**：`com.microsoft.onnxruntime:onnxruntime-android:1.18.0`（Apache-2.0）。
+
+### 12.1 其它已知限制
+- OCR 仅提供 `arm64-v8a`；x86_64 模拟器需另加 productFlavor。
+- **未在真机回归**推理耗时（目标 ≤8s/1080p）与真实中文/公式精度，仅有宿主机同权重冒烟验证；设备端精度/耗时需目标 arm64 真机补测。
+- 公式模块存在**上游词表不一致**（`math_dec_step` 652 类 vs `math_meta.tokens` 3815），复杂公式 LaTeX 可能不完整（已如实记录，未篡改模型）。
+- OCR 结果仅为候选，仍走既有**低置信度人工确认**，不静默入库；模型缺失/损坏/SHA256 不符时诚实降级为「重试 / 套索 / 手动录入」。
+- 本地不自动生成高质量练习/讲解；云端能力仅预留接口、默认关闭。
+
+详见 `MODEL_LICENSES.md`、`docs/OcrAcceptance.md`、`docs/已知限制与后续迭代.md`。
+
