@@ -17,6 +17,10 @@ android {
         versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+        ndk {
+            // 默认仅保留 arm64-v8a，控制 APK 体积（OpenCV + ONNX Runtime + 模型）
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -75,7 +79,11 @@ dependencies {
 
     implementation("org.opencv:opencv:4.10.0")
 
+    // 本地 OCR 运行时（锁定稳定版本，不使用动态版本）
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
