@@ -1,6 +1,7 @@
 package com.lizard.errorpicker.ui.camera
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -9,6 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lizard.errorpicker.App
+import com.lizard.errorpicker.data.model.NormRect
+import com.lizard.errorpicker.domain.crop.BitmapCropper
+import com.lizard.errorpicker.domain.crop.NormRectMapper
 import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
@@ -26,7 +30,9 @@ data class CameraUiState(
     val step: Int = 0,
     val statusText: String = "",
     val doneDraftId: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    /** 本次识别的范围（整图归一化 0..1）；null 表示整张图 */
+    val recognitionRange: NormRect? = null
 )
 
 class CameraViewModel(app: Application) : AndroidViewModel(app) {
@@ -36,7 +42,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     var state by mutableStateOf(CameraUiState())
 
-    /** 相册 / 批量导入 Uri -> 复制到 App 私有目录（全分辨率拷贝，保持不变） */
+    /** 相册 / 批量导入 Uri -> 复制到 App 私有目录（全分辨率拷贝） */
     fun onUriPicked(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val dir = File(getApplication<Application>().filesDir, "captures").apply { mkdirs() }
@@ -46,33 +52,62 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     target.outputStream().use { out -> input.copyTo(out) }
                 }
             }
-            state = state.copy(imagePath = target.absolutePath, doneDraftId = null, message = null)
+            state = state.copy(imagePath = target.absolutePath, doneDraftId = null, message = null, recognitionRange = null)
         }
     }
 
-    /**
-     * 系统相机（TakePicture）全分辨率拍照：相机 App 已把原始 JPEG 直接写入该 File。
-     * 以该文件路径作为预览/识别/保存源（全分辨率，非缩略图）。
-     */
+    /** 系统相机（TakePicture）全分辨率拍照 */
     fun onCapturedImage(file: File) {
-        state = state.copy(imagePath = file.absolutePath, doneDraftId = null, message = null)
+        state = state.copy(imagePath = file.absolutePath, doneDraftId = null, message = null, recognitionRange = null)
     }
 
     fun reset() {
         state = CameraUiState()
     }
 
+    /** 设置本次识别范围（不改原图） */
+    fun setRecognitionRange(range: NormRect?) {
+        state = state.copy(recognitionRange = range, message = if (range != null) "已框选识别范围（仅本次识别）" else null)
+    }
+
+    fun clearRecognitionRange() {
+        state = state.copy(recognitionRange = null)
+    }
+
+    /** 把照片实际裁剪为选区（裁剪后照片成为新的识别/确认源） */
+    fun cropPhoto(range: NormRect) {
+        val path = state.imagePath ?: return
+        viewModelScope.launch {
+            val bmp = withContext(Dispatchers.IO) { decodeSampled(path, maxSide = 3000) }
+            if (bmp == null) { state = state.copy(message = "无法读取照片"); return@launch }
+            val cropped = runCatching { BitmapCropper.cropRect(bmp, range) }.getOrNull()
+            if (cropped == null) { state = state.copy(message = "裁剪失败，请重试"); return@launch }
+            val dir = File(getApplication<Application>().filesDir, "captures").apply { mkdirs() }
+            val target = File(dir, "crop_${System.currentTimeMillis()}.jpg")
+            withContext(Dispatchers.IO) {
+                target.outputStream().use { cropped.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            }
+            val old = File(path)
+            state = state.copy(imagePath = target.absolutePath, doneDraftId = null, message = "已裁剪照片", recognitionRange = null)
+            if (old.exists() && old.absolutePath != target.absolutePath) old.delete()
+        }
+    }
+
     /** 识别：检测红圈 -> 识别题号 -> 裁剪题目，保存草稿后回调 draftId */
     fun recognize(childId: String, subject: String, onDone: (String?) -> Unit) {
         val path = state.imagePath ?: run { onDone(null); return }
+        val range = state.recognitionRange
         viewModelScope.launch {
             state = state.copy(running = true, step = 0, statusText = "检测红圈…", message = null)
             delay(250)
             state = state.copy(step = 1, statusText = "识别题号…")
-            // 仅“识别用”位图做采样解码（大图防 OOM）；确认页/保存仍读取全分辨率文件
             val bitmap = withContext(Dispatchers.IO) { decodeSampled(path) }
-            val result = if (bitmap != null) withContext(Dispatchers.Default) { pipeline.process(bitmap) }
-            else null
+            var croppedApplied = false
+            val processBitmap = if (bitmap != null && range != null) {
+                val c = runCatching { BitmapCropper.cropRect(bitmap, range) }.getOrNull()
+                if (c != null) { croppedApplied = true; c } else bitmap
+            } else bitmap
+            val result = if (processBitmap != null) withContext(Dispatchers.Default) { pipeline.process(processBitmap) } else null
             state = state.copy(step = 2, statusText = "裁剪题目…")
             delay(200)
             if (result == null) {
@@ -80,6 +115,16 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 onDone(null)
                 return@launch
             }
+            // 子图归一化坐标 -> 整图归一化坐标
+            val drafts = if (croppedApplied && range != null) {
+                result.drafts.map { d ->
+                    d.copy(
+                        crop = NormRectMapper.mapRect(d.crop, range),
+                        redCircles = d.redCircles.map { NormRectMapper.mapCircle(it, range) }
+                    )
+                }
+            } else result.drafts
+            val msg = if (croppedApplied) "已按框选范围识别：" + result.message else result.message
             val draftId = UUID.randomUUID().toString()
             DraftStore.save(
                 getApplication(),
@@ -88,18 +133,18 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     childId = childId,
                     subject = subject,
                     imagePath = path,
-                    message = result.message,
+                    message = msg,
                     qualityProblems = result.quality.problems(),
                     circleCount = result.circleCount,
-                    drafts = result.drafts
+                    drafts = drafts
                 )
             )
-            state = state.copy(running = false, doneDraftId = draftId, message = result.message)
+            state = state.copy(running = false, doneDraftId = draftId, message = msg)
             onDone(draftId)
         }
     }
 
-    /** 采样解码（仅用于识别，避免超大照片 OOM）。目标长边约 1600px。 */
+    /** 采样解码（仅用于识别/裁剪，避免超大照片 OOM）；应用 EXIF 方向。 */
     private fun decodeSampled(path: String, maxSide: Int = 1600) = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
@@ -108,7 +153,6 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
-        // 应用 EXIF 方向，避免识别拿到横倒图
         ImageOrientation.applyExifOrientation(bmp, path)
     }.getOrNull()
 }
