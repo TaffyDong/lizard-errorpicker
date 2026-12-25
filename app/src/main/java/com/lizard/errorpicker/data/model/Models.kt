@@ -67,7 +67,9 @@ data class OcrTextLine(
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val confidence: Float = 1f
+    val confidence: Float = 1f,
+    val latex: String? = null,
+    val isFormula: Boolean = false
 ) {
     val centerY: Float get() = (top + bottom) / 2f
     val centerX: Float get() = (left + right) / 2f

@@ -1,0 +1,17 @@
+Third-party notices for bundled OCR models and ported engine code
+==================================================================
+
+Engine code (ported, modified):
+  Source: radianceskills-dev/ocr  https://github.com/radianceskills-dev/ocr
+  License: Apache License 2.0 (see repository LICENSE)
+  Ported/adapted files: DetPost, RecPreproc, ImageOps, MathReader, Vocab, GrayImage
+  Copyright (c) original authors. Modifications: package renamed, JSON parsing via org.json,
+  wired to com.lizard.errorpicker OcrEngine contract.
+
+Model weights (bundled, unmodified):
+  Model family: Datalab / radianceskills Indra OCR v1.2.0
+  Source: https://github.com/radianceskills-dev/ocr (app/src/main/assets/models/indra)
+  License: AI PUBS OPEN RAIL-M LICENSE (MODIFIED) — see MODEL-LICENSE.txt in this directory.
+  Copyright (c) Datalab / radianceskills and respective contributors.
+  Redistribution is subject to the conditions of the OpenRAIL-M license (include this license,
+  attribution, use restrictions, share-alike, commercial/revenue restrictions).
