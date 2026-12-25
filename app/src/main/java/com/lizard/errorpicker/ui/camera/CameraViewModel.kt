@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lizard.errorpicker.App
+import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
 import com.lizard.errorpicker.work.DraftStore
@@ -106,6 +107,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeFile(path, opts)
+        val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+        // 应用 EXIF 方向，避免识别拿到横倒图
+        ImageOrientation.applyExifOrientation(bmp, path)
     }.getOrNull()
 }

@@ -21,6 +21,7 @@ import com.lizard.errorpicker.data.model.RedCircleCandidate
 import com.lizard.errorpicker.domain.crop.BitmapCropper
 import com.lizard.errorpicker.domain.crop.LassoProcessor
 import com.lizard.errorpicker.domain.crop.RotationTransform
+import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
 import com.lizard.errorpicker.work.DraftStore
@@ -88,7 +89,9 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
         subject = b.subject.ifBlank { "数学" }
         message = b.message
         qualityProblems = b.qualityProblems
-        originalBitmap = runCatching { BitmapFactory.decodeFile(b.imagePath) }.getOrNull()
+        originalBitmap = runCatching {
+            BitmapFactory.decodeFile(b.imagePath)?.let { ImageOrientation.applyExifOrientation(it, b.imagePath) }
+        }.getOrNull()
         drafts = b.drafts.map {
             EditableDraft(
                 id = UUID.randomUUID().toString(),
@@ -116,7 +119,10 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
             message = "可用套索重新圈选裁剪，或调整后保存"
             bundle = null
             imageRotated = false
-            originalBitmap = runCatching { BitmapFactory.decodeFile(img?.originalImagePath ?: "") }.getOrNull()
+            originalBitmap = runCatching {
+                val p = img?.originalImagePath ?: ""
+                BitmapFactory.decodeFile(p)?.let { ImageOrientation.applyExifOrientation(it, p) }
+            }.getOrNull()
             val rect = if (img != null) NormRect(img.boundaryLeft, img.boundaryTop, img.boundaryRight, img.boundaryBottom)
             else NormRect(0.04f, 0.04f, 0.96f, 0.96f)
             drafts = listOf(

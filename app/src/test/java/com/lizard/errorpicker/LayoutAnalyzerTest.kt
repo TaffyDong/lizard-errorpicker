@@ -19,6 +19,38 @@ class LayoutAnalyzerTest {
     }
 
     @Test
+    fun extractNumber_extendedStyles() {
+        // 全角数字
+        assertEquals("1", LayoutAnalyzer.extractNumber("１．题目"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("１、题目"))
+        // 只有右括号
+        assertEquals("1", LayoutAnalyzer.extractNumber("1) 题目"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1） 题目"))
+        // 其它分隔符
+        assertEquals("1", LayoutAnalyzer.extractNumber("1：题目"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1: 题目"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1，选项"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1, foo"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1。题目"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("1·题目"))
+        // 第N题
+        assertEquals("3", LayoutAnalyzer.extractNumber("第3题"))
+        assertEquals("3", LayoutAnalyzer.extractNumber("第 3 题 计算"))
+        // 圈数字 / 行首噪声
+        assertEquals("1", LayoutAnalyzer.extractNumber("①"))
+        assertEquals("1", LayoutAnalyzer.extractNumber("○1. 题目"))
+        assertEquals("2", LayoutAnalyzer.extractNumber("·2、填空"))
+        // 纯数字行
+        assertEquals("1", LayoutAnalyzer.extractNumber("1"))
+        assertEquals("2", LayoutAnalyzer.extractNumber("2."))
+        // 不应误判
+        assertNull(LayoutAnalyzer.extractNumber("3.14"))
+        assertNull(LayoutAnalyzer.extractNumber("2024年"))
+        assertNull(LayoutAnalyzer.extractNumber("这是正文"))
+        assertNull(LayoutAnalyzer.extractNumber("(完)"))
+    }
+
+    @Test
     fun parseQuestionNumbers_returnsAnchors() {
         val lines = listOf(
             OcrTextLine("1. 第一题", 0.1f, 0.10f, 0.9f, 0.14f),
