@@ -1,7 +1,6 @@
 package com.lizard.errorpicker.ui.camera
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -36,7 +35,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
 
     var state by mutableStateOf(CameraUiState())
 
-    /** 相册 / 批量导入 Uri -> 复制到 App 私有目录 */
+    /** 相册 / 批量导入 Uri -> 复制到 App 私有目录（全分辨率拷贝，保持不变） */
     fun onUriPicked(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val dir = File(getApplication<Application>().filesDir, "captures").apply { mkdirs() }
@@ -50,12 +49,12 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 拍照返回的位图 */
-    fun onBitmap(bitmap: Bitmap) {
-        val dir = File(getApplication<Application>().filesDir, "captures").apply { mkdirs() }
-        val target = File(dir, "capture_${System.currentTimeMillis()}.jpg")
-        target.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out) }
-        state = state.copy(imagePath = target.absolutePath, doneDraftId = null, message = null)
+    /**
+     * 系统相机（TakePicture）全分辨率拍照：相机 App 已把原始 JPEG 直接写入该 File。
+     * 以该文件路径作为预览/识别/保存源（全分辨率，非缩略图）。
+     */
+    fun onCapturedImage(file: File) {
+        state = state.copy(imagePath = file.absolutePath, doneDraftId = null, message = null)
     }
 
     fun reset() {
@@ -69,7 +68,8 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             state = state.copy(running = true, step = 0, statusText = "检测红圈…", message = null)
             delay(250)
             state = state.copy(step = 1, statusText = "识别题号…")
-            val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+            // 仅“识别用”位图做采样解码（大图防 OOM）；确认页/保存仍读取全分辨率文件
+            val bitmap = withContext(Dispatchers.IO) { decodeSampled(path) }
             val result = if (bitmap != null) withContext(Dispatchers.Default) { pipeline.process(bitmap) }
             else null
             state = state.copy(step = 2, statusText = "裁剪题目…")
@@ -97,4 +97,15 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             onDone(draftId)
         }
     }
+
+    /** 采样解码（仅用于识别，避免超大照片 OOM）。目标长边约 1600px。 */
+    private fun decodeSampled(path: String, maxSide: Int = 1600) = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(path, opts)
+    }.getOrNull()
 }
