@@ -3,6 +3,7 @@ package com.lizard.errorpicker.ui.confirm
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import com.lizard.errorpicker.data.model.QuestionImage
 import com.lizard.errorpicker.data.model.RedCircleCandidate
 import com.lizard.errorpicker.domain.crop.BitmapCropper
 import com.lizard.errorpicker.domain.crop.LassoProcessor
+import com.lizard.errorpicker.domain.crop.RotationTransform
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
 import com.lizard.errorpicker.work.DraftStore
@@ -58,6 +60,7 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
     var selectedId by mutableStateOf<String?>(null); private set
     var saving by mutableStateOf(false); private set
     var savedCount by mutableStateOf<Int?>(null); private set
+    var imageRotated by mutableStateOf(false); private set
     var replacingQuestionId by mutableStateOf<String?>(null); private set
 
     // 套索状态
@@ -81,6 +84,7 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         bundle = b
+        imageRotated = false
         subject = b.subject.ifBlank { "数学" }
         message = b.message
         qualityProblems = b.qualityProblems
@@ -111,6 +115,7 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
             subject = q.subject
             message = "可用套索重新圈选裁剪，或调整后保存"
             bundle = null
+            imageRotated = false
             originalBitmap = runCatching { BitmapFactory.decodeFile(img?.originalImagePath ?: "") }.getOrNull()
             val rect = if (img != null) NormRect(img.boundaryLeft, img.boundaryTop, img.boundaryRight, img.boundaryBottom)
             else NormRect(0.04f, 0.04f, 0.96f, 0.96f)
@@ -269,6 +274,28 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
         drafts = drafts.map { if (it.id == id) it.copy(crop = rect) else it }
     }
 
+    /** 顺时针旋转 90°：旋转位图并同步变换所有归一化坐标（crop / 套索 / 红圈 / 当前套索点）。 */
+    fun rotateClockwise() {
+        val src = originalBitmap ?: return
+        val matrix = Matrix().apply { postRotate(90f) }
+        val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+        originalBitmap = rotated
+        drafts = drafts.map { d ->
+            d.copy(
+                crop = RotationTransform.rotateRect90CW(d.crop),
+                redCircles = d.redCircles.map { RotationTransform.rotateCircle90CW(it) },
+                lassoPolygons = d.lassoPolygons.map { RotationTransform.rotatePolygon90CW(it) }
+            )
+        }
+        if (currentPoints.isNotEmpty()) {
+            currentPoints = currentPoints.map { RotationTransform.rotatePoint90CW(it) }
+        }
+        pendingPolygon = pendingPolygon?.let { RotationTransform.rotatePolygon90CW(it) }
+        imageRotated = true
+        resetHistory()
+        message = "已顺时针旋转 90°"
+    }
+
     fun deleteDraft(id: String) {
         snapshot()
         drafts = drafts.filterNot { it.id == id }
@@ -372,6 +399,11 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
                     val oldImg = repo.imageOf(qid)
                     val oldQ = repo.question(qid)
                     val now = System.currentTimeMillis()
+                    val originalPath = if (imageRotated) {
+                        withContext(Dispatchers.IO) { repo.images.saveOriginal(childId, qid, bmp) }
+                    } else {
+                        oldImg?.originalImagePath ?: (bundle?.imagePath ?: "")
+                    }
                     if (oldQ != null) {
                         repo.saveQuestion(
                             oldQ.copy(
@@ -385,7 +417,7 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
                                 imageId = oldImg?.imageId ?: UUID.randomUUID().toString(),
                                 questionId = qid,
                                 childId = childId,
-                                originalImagePath = oldImg?.originalImagePath ?: (bundle?.imagePath ?: ""),
+                                originalImagePath = originalPath,
                                 croppedImagePath = croppedPath,
                                 redCircleJson = encodeCircles(d.redCircles),
                                 questionNumberText = d.numberText,
@@ -413,8 +445,11 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
                     else BitmapCropper.cropRect(bmp, d.crop)
                 }.getOrElse { BitmapCropper.cropRect(bmp, d.crop) }
                 val croppedPath = withContext(Dispatchers.IO) { repo.images.saveCropped(childId, qid, cropped) }
-                val originalPath = bundle?.imagePath ?: withContext(Dispatchers.IO) {
-                    repo.images.saveOriginal(childId, qid, bmp)
+                // 若旋转过，必须以旋转后的位图落盘作为原图，保证详情/再次套索朝向一致
+                val originalPath = if (imageRotated) {
+                    withContext(Dispatchers.IO) { repo.images.saveOriginal(childId, qid, bmp) }
+                } else {
+                    bundle?.imagePath ?: withContext(Dispatchers.IO) { repo.images.saveOriginal(childId, qid, bmp) }
                 }
                 val now = System.currentTimeMillis()
                 val q = Question(
@@ -459,12 +494,13 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
     private fun encodeCircles(circles: List<RedCircleCandidate>): String {
         val arr = JSONArray()
         circles.forEach { c ->
-            arr.put(
-                JSONObject()
-                    .put("cx", c.centerX.toDouble()).put("cy", c.centerY.toDouble())
-                    .put("rx", c.radiusX.toDouble()).put("ry", c.radiusY.toDouble())
-                    .put("conf", c.confidence.toDouble())
-            )
+                arr.put(
+                    JSONObject()
+                        .put("cx", c.centerX.toDouble()).put("cy", c.centerY.toDouble())
+                        .put("rx", c.radiusX.toDouble()).put("ry", c.radiusY.toDouble())
+                        .put("conf", c.confidence.toDouble())
+                        .put("cross", c.isCross)
+                )
         }
         return arr.toString()
     }

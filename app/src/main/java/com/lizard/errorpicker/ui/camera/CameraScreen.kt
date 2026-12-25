@@ -7,6 +7,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.lizard.errorpicker.data.model.Subjects
 import com.lizard.errorpicker.ui.AppViewModel
 import com.lizard.errorpicker.ui.common.PrimaryActionButton
 import com.lizard.errorpicker.ui.theme.AmberWarn
@@ -100,11 +103,11 @@ fun CameraScreen(
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("学科：", fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            listOf("数学", "语文", "英语").forEach { s ->
+            Subjects.ALL.forEach { s ->
                 FilterChip(
                     selected = subject == s,
                     onClick = { subject = s },
@@ -124,7 +127,7 @@ fun CameraScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(64.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text("在错题题号前画红圈，再拍照", color = Color.White, fontSize = 15.sp)
+                        Text("在错题题号前画红圈或红叉，再拍照", color = Color.White, fontSize = 15.sp)
                         Text("整张试卷拍全，避免反光和模糊", color = Color(0xFFB0B8AF), fontSize = 12.sp)
                     }
                 }
@@ -142,7 +145,7 @@ fun CameraScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color.White)
                         Spacer(Modifier.height(14.dp))
-                        listOf("检测红圈", "识别题号", "裁剪题目").forEachIndexed { i, label ->
+                        listOf("检测红圈/红叉", "识别题号", "裁剪题目").forEachIndexed { i, label ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (i < state.step) "✅" else if (i == state.step) "⏳" else "⬜", fontSize = 14.sp)
                                 Spacer(Modifier.width(6.dp))

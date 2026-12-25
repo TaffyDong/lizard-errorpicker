@@ -64,7 +64,7 @@ class RecognitionPipeline(private val context: Context) {
                 drafts = emptyList(),
                 circleCount = 0,
                 needsManual = true,
-                message = "未检测到红圈。请在错题题号前画红圈，或用套索/手动录入。",
+                message = "未检测到红圈或红叉。请在错题题号前画红圈或红叉，或用套索/手动录入。",
                 layout = layout,
                 detectorName = detector.name()
             )

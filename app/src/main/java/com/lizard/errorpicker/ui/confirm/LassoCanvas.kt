@@ -105,19 +105,24 @@ fun LassoCanvas(
                     style = Stroke(width = if (selected) sw * 1.6f else sw)
                 )
             }
-            // 红圈
+            // 红圈 / 红叉
             drafts.forEach { d ->
                 d.redCircles.forEach { c ->
                     val cx = fit.dx + c.centerX * imageW * fit.scale
                     val cy = fit.dy + c.centerY * imageH * fit.scale
                     val rx = c.radiusX * imageW * fit.scale
                     val ry = c.radiusY * imageH * fit.scale
-                    drawOval(
-                        color = Color(0xFFE53935),
-                        topLeft = Offset(cx - rx, cy - ry),
-                        size = Size(rx * 2, ry * 2),
-                        style = Stroke(width = sw)
-                    )
+                    if (c.isCross) {
+                        drawLine(Color(0xFFE53935), Offset(cx - rx, cy - ry), Offset(cx + rx, cy + ry), strokeWidth = sw)
+                        drawLine(Color(0xFFE53935), Offset(cx + rx, cy - ry), Offset(cx - rx, cy + ry), strokeWidth = sw)
+                    } else {
+                        drawOval(
+                            color = Color(0xFFE53935),
+                            topLeft = Offset(cx - rx, cy - ry),
+                            size = Size(rx * 2, ry * 2),
+                            style = Stroke(width = sw)
+                        )
+                    }
                 }
             }
             // 正在进行的手绘套索

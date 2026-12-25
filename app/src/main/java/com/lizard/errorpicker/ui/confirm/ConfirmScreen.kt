@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,6 +96,13 @@ fun ConfirmScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.weight(1f))
+            IconButton(onClick = { vm.rotateClockwise() }) {
+                Icon(
+                    Icons.Filled.RotateRight,
+                    contentDescription = "顺时针旋转 90°",
+                    tint = androidx.compose.ui.graphics.Color.White
+                )
+            }
             Text(
                 "共 ${vm.drafts.size} 题",
                 color = androidx.compose.ui.graphics.Color.White,
