@@ -25,8 +25,8 @@ import kotlin.math.min
  */
 object QuestionCropper {
 
-    private const val MIN_FALLBACK_GAP = 0.08f
-    private const val MATERIAL_GAP = 0.04f          // 材料块相邻行允许的最大垂直间距
+    private const val MIN_FALLBACK_GAP = 0.12f
+    private const val MATERIAL_GAP = 0.05f          // 材料块相邻行允许的最大垂直间距
     private const val MATERIAL_TOP_PAD = 0.012f     // 裁剪 top 相对材料顶再上扩
 
     private data class MaterialBlock(val top: Float, val text: String)
@@ -182,7 +182,7 @@ object QuestionCropper {
             val bottom = line?.bottom ?: n.top
             val lineH = max(bottom - top, 0.008f)
             val gap = verticalGap(top, bottom, c.centerY)
-            val thresh = max(0.02f, lineH * 1.5f)
+            val thresh = max(0.045f, lineH * 2.5f) // 放宽以提升一次识别成功率
             if (gap <= thresh && gap < bestGap) { bestGap = gap; best = idx }
         }
         return best

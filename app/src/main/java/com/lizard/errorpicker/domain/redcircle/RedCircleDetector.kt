@@ -37,8 +37,8 @@ class OpenCvRedCircleDetector : RedCircleDetector {
             Utils.bitmapToMat(bitmap, rgba)
             Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
             // 放宽红色阈值：覆盖偏粉/浅红/暗红（S 降低、V 降低），H 两端各留余量
-            Core.inRange(hsv, Scalar(0.0, 35.0, 40.0), Scalar(12.0, 255.0, 255.0), mask1)
-            Core.inRange(hsv, Scalar(150.0, 35.0, 40.0), Scalar(180.0, 255.0, 255.0), mask2)
+            Core.inRange(hsv, Scalar(0.0, 25.0, 30.0), Scalar(12.0, 255.0, 255.0), mask1)
+            Core.inRange(hsv, Scalar(150.0, 25.0, 30.0), Scalar(180.0, 255.0, 255.0), mask2)
             Core.bitwise_or(mask1, mask2, mask)
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
             Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
@@ -49,14 +49,14 @@ class OpenCvRedCircleDetector : RedCircleDetector {
 
             val w = bitmap.width.toFloat()
             val h = bitmap.height.toFloat()
-            val minArea = w * h * 0.0004
+            val minArea = w * h * 0.0002 // 放宽以提升一次识别成功率
             val maxArea = w * h * 0.30
 
             contours.mapNotNull { c ->
                 val bounding = Imgproc.boundingRect(c)
                 val bw = bounding.width
                 val bh = bounding.height
-                if (bw < 6 || bh < 6) return@mapNotNull null
+                if (bw < 5 || bh < 5) return@mapNotNull null
                 val bboxArea = bw.toFloat() * bh.toFloat()
                 if (bboxArea < minArea || bboxArea > maxArea) return@mapNotNull null
                 val aspect = bw.toFloat() / bh.toFloat().coerceAtLeast(1f)
@@ -73,7 +73,7 @@ class OpenCvRedCircleDetector : RedCircleDetector {
                     val center = org.opencv.core.Point()
                     val radius = FloatArray(1)
                     Imgproc.minEnclosingCircle(pts2f, center, radius)
-                    if (radius[0] >= 6f) {
+                    if (radius[0] >= 5f) {
                         return@mapNotNull RedCircleCandidate(
                             centerX = (center.x / w).toFloat().coerceIn(0f, 1f),
                             centerY = (center.y / h).toFloat().coerceIn(0f, 1f),
@@ -175,7 +175,7 @@ class PixelRedCircleDetector : RedCircleDetector {
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
             val bboxArea = bw.toFloat() * bh.toFloat()
-            val minArea = w * h * 0.0006f
+            val minArea = w * h * 0.0003f // 放宽以提升一次识别成功率
             if (bboxArea < minArea || bboxArea > w * h * 0.30f) continue
             val aspect = bw.toFloat() / bh.coerceAtLeast(1)
             if (aspect < 0.45f || aspect > 2.2f) continue

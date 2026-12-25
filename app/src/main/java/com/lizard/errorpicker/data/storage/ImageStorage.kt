@@ -35,6 +35,10 @@ class ImageStorage(private val context: Context) {
     fun saveLassoMask(childId: String, questionId: String, bitmap: Bitmap): String =
         saveBitmap(File(questionDir(childId, questionId), "lasso_${System.currentTimeMillis()}.jpg"), bitmap, 92)
 
+    /** 保存“框选题干”图片：stem_<index>.jpg */
+    fun saveStemImage(childId: String, questionId: String, index: Int, bitmap: Bitmap): String =
+        saveBitmap(File(questionDir(childId, questionId), "stem_$index.jpg"), bitmap, 92)
+
     fun deleteQuestionDir(childId: String, questionId: String) {
         questionDir(childId, questionId).deleteRecursively()
     }

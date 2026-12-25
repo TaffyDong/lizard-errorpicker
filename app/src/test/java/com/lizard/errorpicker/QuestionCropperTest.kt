@@ -203,4 +203,29 @@ class QuestionCropperTest {
         assertEquals(1, crops.size)
         assertFalse("材料不得跨栏合并", crops[0].stem.contains("Left column passage"))
     }
+
+    @Test
+    fun associationDistanceRelaxed_associatesFarButWithinThreshold() {
+        // 题号行 [0.10,0.12]（lineH 0.02 -> 阈值 0.05），红圈 centerY=0.16（gap 0.04）应能关联
+        val lay = LayoutResult(
+            lines = listOf(
+                OcrTextLine("1. 题目一", 0.1f, 0.10f, 0.9f, 0.12f),
+                OcrTextLine("2. 题目二", 0.1f, 0.40f, 0.9f, 0.42f)
+            ),
+            columnCount = 1
+        )
+        val crops = QuestionCropper.locate(lay, listOf(RedCircleCandidate(0.5f, 0.16f, 0.05f, 0.03f, 0.9f, 0.9f)))
+        assertEquals(1, crops.size)
+        assertEquals("1", crops[0].numberText)
+    }
+
+    @Test
+    fun fallbackGapRelaxed_producesCandidateWithinExtendedGap() {
+        // 无题号，行区间 [0.10,0.12]，红圈 centerY=0.22（gap 0.10 <= 0.12）应生成低置信兜底
+        val lay = LayoutResult(lines = listOf(OcrTextLine("正文", 0.1f, 0.10f, 0.9f, 0.12f)), columnCount = 1)
+        val crops = QuestionCropper.locate(lay, listOf(RedCircleCandidate(0.5f, 0.22f, 0.05f, 0.03f, 0.9f, 0.9f)))
+        assertEquals(1, crops.size)
+        assertTrue(crops[0].stem.contains("正文"))
+        assertTrue(crops[0].confidence < 0.75f)
+    }
 }

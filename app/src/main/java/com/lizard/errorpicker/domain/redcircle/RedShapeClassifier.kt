@@ -59,7 +59,7 @@ object RedShapeClassifier {
     }
 
     fun looksLikeCircle(circularity: Float, fillRatio: Float, aspect: Float): Boolean =
-        circularity >= 0.5f && fillRatio >= 0.4f && aspect in 0.45f..2.2f
+        circularity >= 0.40f && fillRatio >= 0.30f && aspect in 0.40f..2.4f // 放宽以提升一次识别成功率
 
     fun looksLikeCross(m: ShapeMetrics): Boolean =
         m.aspect in 0.5f..2.0f &&

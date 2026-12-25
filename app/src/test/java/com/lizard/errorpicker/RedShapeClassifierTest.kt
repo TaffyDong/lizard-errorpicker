@@ -70,4 +70,16 @@ class RedShapeClassifierTest {
         val m = RedShapeClassifier.metrics(g, n, n)
         assertFalse(RedShapeClassifier.looksLikeCross(m))
     }
+
+    @Test
+    fun looksLikeCircle_relaxedBoundary() {
+        // 放宽后的边界（含端点）
+        assertTrue(RedShapeClassifier.looksLikeCircle(0.40f, 0.30f, 0.40f))
+        assertTrue(RedShapeClassifier.looksLikeCircle(0.55f, 0.35f, 2.3f))
+        // 仍拒绝明显非圆
+        assertFalse(RedShapeClassifier.looksLikeCircle(0.39f, 0.8f, 1.0f))
+        assertFalse(RedShapeClassifier.looksLikeCircle(0.8f, 0.29f, 1.0f))
+        assertFalse(RedShapeClassifier.looksLikeCircle(0.8f, 0.8f, 2.5f))
+        assertFalse(RedShapeClassifier.looksLikeCircle(0.35f, 0.5f, 1.0f))
+    }
 }

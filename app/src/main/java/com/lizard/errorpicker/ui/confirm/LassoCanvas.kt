@@ -59,6 +59,7 @@ fun LassoCanvas(
     onFinishShape: (NormPoint, NormPoint) -> Unit,
     onSelect: (String) -> Unit,
     onMoveCrop: (String, NormRect) -> Unit,
+    currentPageId: String? = null,
     modifier: Modifier = Modifier
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -104,6 +105,20 @@ fun LassoCanvas(
                     size = Size(r.width, r.height),
                     style = Stroke(width = if (selected) sw * 1.6f else sw)
                 )
+            }
+            // 题干框选（蓝色描边）
+            drafts.forEach { d ->
+                d.stemSelections.forEach { s ->
+                    if (currentPageId == null || s.pageId == currentPageId) {
+                        val r = toRect(fit, s.bounds)
+                        drawRect(
+                            color = Color(0xFF1E88E5),
+                            topLeft = Offset(r.left, r.top),
+                            size = Size(r.width, r.height),
+                            style = Stroke(width = sw)
+                        )
+                    }
+                }
             }
             // 红圈 / 红叉
             drafts.forEach { d ->
