@@ -86,6 +86,43 @@ object LayoutAnalyzer {
         return null
     }
 
+    // ---- 选项行 / 共享材料 相关判定 ----
+    private val LEADING_NUM_PREFIX = Regex("^\\s*(?:[0-9]{1,2}\\s*[.、．)）】]|[（(]\\s*[0-9]{1,2}\\s*[)）])\\s*")
+    private val OPTION_START = Regex("^[A-Da-dＡ-Ｄ]\\s*[.、．)）:：]")
+    private val OPTION_MARKER = Regex("(?:^|[\\s；;，,])([A-Da-dＡ-Ｄ])\\s*[.、．)）:：]")
+
+    /** 是否选项行：A. / A、/ A) / A．/ A:，或一行多选项 A. .. B. .. C. ..，可带前导题号 */
+    fun isOptionLine(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        val body = t.replace(LEADING_NUM_PREFIX, "").trim()
+        if (body.isEmpty()) return false
+        if (OPTION_START.containsMatchIn(body)) return true
+        val distinct = OPTION_MARKER.findAll(body).map { it.groupValues[1].uppercase() }.toSet()
+        return distinct.size >= 2
+    }
+
+    /** 是否“纯选项/无实质题干”：所有非空行都是选项行或仅题号行，且至少有一个选项行 */
+    fun isOptionOnly(text: String): Boolean {
+        val lines = text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return false
+        var anyOption = false
+        for (l in lines) {
+            if (isOptionLine(l)) { anyOption = true; continue }
+            if (isNumberOnlyLine(l)) continue
+            return false
+        }
+        return anyOption
+    }
+
+    private fun isNumberOnlyLine(line: String): Boolean {
+        val t = line.trim()
+        if (t.isEmpty()) return false
+        if (t.length == 1 && t[0] in '①'..'⑳') return true
+        val stripped = t.replace(Regex("[0-9０-９\\s.、．)）(（:：·]"), "")
+        return stripped.isEmpty() && t.any { it in '0'..'9' || it in '０'..'９' || it in '①'..'⑳' }
+    }
+
     /** 检测分栏数量：按文本行中心 x 聚类（简单两栏判定） */
     fun detectColumns(lines: List<OcrTextLine>): Pair<Int, List<Float>> {
         if (lines.isEmpty()) return 1 to emptyList()
