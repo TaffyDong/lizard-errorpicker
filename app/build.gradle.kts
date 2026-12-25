@@ -13,8 +13,8 @@ android {
         applicationId = "com.lizard.errorpicker"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.3.4"
+        versionCode = 7
+        versionName = "1.3.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         ndk {
