@@ -27,7 +27,7 @@ class OnnxOcrEngine(private val context: Context) : AutoCloseable {
         const val TAG = "LocalOcrEngine"
         const val MODEL_VERSION = "Indra v1.2.0"
         private const val ASSET_DIR = "ocr_models"
-        private const val MIN_CONF = 0.30f
+        private const val MIN_CONF = 0.25f
         private const val MAX_INPUT_SIDE = 2000
     }
 

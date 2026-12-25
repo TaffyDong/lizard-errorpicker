@@ -77,7 +77,7 @@ class RecognitionPipeline(private val context: Context) {
 
         val crops = QuestionCropper.locate(layout, circles)
         val drafts = crops.map { c ->
-            val low = c.confidence < 0.75f || c.stem.isBlank()
+            val low = c.confidence < 0.55f || c.stem.isBlank()
             DraftQuestion(
                 numberText = c.numberText,
                 stem = c.stem,

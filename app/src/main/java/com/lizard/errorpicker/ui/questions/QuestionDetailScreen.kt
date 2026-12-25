@@ -54,6 +54,7 @@ import com.lizard.errorpicker.App
 import com.lizard.errorpicker.data.model.MasteryStatus
 import com.lizard.errorpicker.data.model.Question
 import com.lizard.errorpicker.data.model.QuestionImage
+import com.lizard.errorpicker.domain.group.StemGroupMerge
 import com.lizard.errorpicker.ui.common.SectionCard
 import com.lizard.errorpicker.ui.theme.GreenLight
 import com.lizard.errorpicker.ui.theme.GreenPrimary
@@ -130,6 +131,26 @@ fun QuestionDetailScreen(
                         InfoLine("错因", q.errorReason.ifBlank { "（未填写）" })
                         InfoLine("来源", q.source.ifBlank { "拍照识题" })
                         InfoLine("复习记录", "暂无记录")
+                    }
+                }
+
+                if (!q.groupId.isNullOrBlank()) {
+                    val siblings by produceState(emptyList<Question>(), q.groupId) {
+                        value = repo.questions(q.childId).filter { it.groupId == q.groupId && it.questionId != q.questionId }
+                    }
+                    Text("同题干题组（共 ${siblings.size + 1} 题）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("兄弟题号：" + siblings.map { it.number }.sorted().joinToString("、").ifBlank { "无" }, fontSize = 13.sp, color = TextSecondary)
+                }
+
+                val stemImgs = StemGroupMerge.decodeStemImages(q.stemImagesJson).filter { File(it).exists() }
+                if (stemImgs.isNotEmpty()) {
+                    Text("题干图片", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    stemImgs.forEach { p ->
+                        AsyncImage(
+                            model = File(p), contentDescription = "题干图片",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(10.dp)).background(Color.White)
+                        )
                     }
                 }
 

@@ -1,5 +1,6 @@
 package com.lizard.errorpicker.data.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -52,7 +53,9 @@ data class Question(
     val updatedAt: Long = System.currentTimeMillis(),
     val reviewRecordsJson: String = "[]",
     val confidence: Float = 1f,
-    val lowConfidence: Boolean = false
+    val lowConfidence: Boolean = false,
+    @ColumnInfo(defaultValue = "") val groupId: String = "",
+    @ColumnInfo(defaultValue = "[]") val stemImagesJson: String = "[]"
 )
 
 @Entity(

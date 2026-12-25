@@ -16,8 +16,10 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -45,6 +47,8 @@ fun ConfirmToolbar(
     onSplit: () -> Unit,
     onMerge: () -> Unit,
     onEditText: () -> Unit,
+    onStemBox: () -> Unit,
+    onGroup: () -> Unit,
     modifier: Modifier = Modifier,
     lassoHint: Boolean = false
 ) {
@@ -62,6 +66,8 @@ fun ConfirmToolbar(
         ToolChip("拆分多题", Icons.Filled.CallSplit, onSplit)
         ToolChip("合并", Icons.Filled.Merge, onMerge)
         ToolChip("修正题号/文本", Icons.Filled.Edit, onEditText)
+        ToolChip("框选题干", Icons.Filled.TextFields, onStemBox)
+        ToolChip("集合", Icons.Filled.Group, onGroup)
     }
 }
 
