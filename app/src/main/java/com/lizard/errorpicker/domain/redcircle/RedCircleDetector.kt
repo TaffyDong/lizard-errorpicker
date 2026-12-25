@@ -13,15 +13,15 @@ import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
-/** 红圈检测接口：返回归一化（0—1）红圈候选 */
+/** 红圈/红叉检测接口：返回归一化（0—1）候选 */
 interface RedCircleDetector {
     fun detect(bitmap: Bitmap): List<RedCircleCandidate>
     fun name(): String
 }
 
 /**
- * OpenCV 实现：HSV 红色阈值（含跨越 0/180 两段）→ 形态学开闭 → 轮廓提取。
- * 通过圆度（4πA/P²）、面积、长宽比过滤红叉 / 红批改线 / 红色印刷字。
+ * OpenCV 实现：HSV 红色阈值（含跨越 0/180 两段，放宽以覆盖偏粉/浅红/暗红）→ 形态学开闭 → 轮廓提取。
+ * 形状分类：圆形（圆度/填充/长宽比）优先；否则按对角线覆盖率判定红叉（X）。
  */
 class OpenCvRedCircleDetector : RedCircleDetector {
 
@@ -36,9 +36,9 @@ class OpenCvRedCircleDetector : RedCircleDetector {
         return try {
             Utils.bitmapToMat(bitmap, rgba)
             Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
-            // 红色在 HSV 中跨越 0 度两侧
-            Core.inRange(hsv, Scalar(0.0, 70.0, 50.0), Scalar(10.0, 255.0, 255.0), mask1)
-            Core.inRange(hsv, Scalar(160.0, 70.0, 50.0), Scalar(180.0, 255.0, 255.0), mask2)
+            // 放宽红色阈值：覆盖偏粉/浅红/暗红（S 降低、V 降低），H 两端各留余量
+            Core.inRange(hsv, Scalar(0.0, 35.0, 40.0), Scalar(12.0, 255.0, 255.0), mask1)
+            Core.inRange(hsv, Scalar(150.0, 35.0, 40.0), Scalar(180.0, 255.0, 255.0), mask2)
             Core.bitwise_or(mask1, mask2, mask)
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
             Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
@@ -53,33 +53,56 @@ class OpenCvRedCircleDetector : RedCircleDetector {
             val maxArea = w * h * 0.30
 
             contours.mapNotNull { c ->
+                val bounding = Imgproc.boundingRect(c)
+                val bw = bounding.width
+                val bh = bounding.height
+                if (bw < 6 || bh < 6) return@mapNotNull null
+                val bboxArea = bw.toFloat() * bh.toFloat()
+                if (bboxArea < minArea || bboxArea > maxArea) return@mapNotNull null
+                val aspect = bw.toFloat() / bh.toFloat().coerceAtLeast(1f)
+                if (aspect < 0.40f || aspect > 2.5f) return@mapNotNull null
+
                 val area = Imgproc.contourArea(c)
-                if (area < minArea || area > maxArea) return@mapNotNull null
                 val pts2f = MatOfPoint2f(*c.toArray())
                 val peri = Imgproc.arcLength(pts2f, true)
-                if (peri <= 1e-3) return@mapNotNull null
-                val circularity = (4.0 * Math.PI * area / (peri * peri)).toFloat()
-                // 红叉/直线圆度低，直接排除；椭圆圈略低于圆
-                if (circularity < 0.55f) return@mapNotNull null
-                val center = org.opencv.core.Point()
-                val radius = FloatArray(1)
-                Imgproc.minEnclosingCircle(pts2f, center, radius)
-                if (radius[0] < 6f) return@mapNotNull null
-                val bx = org.opencv.core.Rect()
-                bx.x = 0
-                val bounding = Imgproc.boundingRect(c)
-                val aspect = bounding.width.toFloat() / bounding.height.toFloat().coerceAtLeast(1f)
-                if (aspect < 0.45f || aspect > 2.2f) return@mapNotNull null
-                val fillRatio = (area / (bounding.width.toDouble() * bounding.height.toDouble())).coerceIn(0.0, 1.0).toFloat()
-                if (fillRatio < 0.45f) return@mapNotNull null
-                RedCircleCandidate(
-                    centerX = (center.x / w).toFloat().coerceIn(0f, 1f),
-                    centerY = (center.y / h).toFloat().coerceIn(0f, 1f),
-                    radiusX = (radius[0] / w).coerceIn(0f, 1f),
-                    radiusY = (radius[0] / h).coerceIn(0f, 1f),
-                    confidence = (0.5f + circularity * 0.5f).coerceIn(0f, 1f),
-                    circularity = circularity
-                )
+                val circularity = if (peri > 1e-3) (4.0 * Math.PI * area / (peri * peri)).toFloat() else 0f
+                val fillRatio = (area / bboxArea.toDouble()).coerceIn(0.0, 1.0).toFloat()
+
+                // 圆形（优先）
+                if (RedShapeClassifier.looksLikeCircle(circularity, fillRatio, aspect)) {
+                    val center = org.opencv.core.Point()
+                    val radius = FloatArray(1)
+                    Imgproc.minEnclosingCircle(pts2f, center, radius)
+                    if (radius[0] >= 6f) {
+                        return@mapNotNull RedCircleCandidate(
+                            centerX = (center.x / w).toFloat().coerceIn(0f, 1f),
+                            centerY = (center.y / h).toFloat().coerceIn(0f, 1f),
+                            radiusX = (radius[0] / w).coerceIn(0f, 1f),
+                            radiusY = (radius[0] / h).coerceIn(0f, 1f),
+                            confidence = (0.5f + circularity * 0.5f).coerceIn(0f, 1f),
+                            circularity = circularity,
+                            isCross = false
+                        )
+                    }
+                }
+
+                // 红叉（X）：对角线覆盖高、中心横竖线覆盖低
+                val region = regionOf(mask, bounding)
+                val metrics = RedShapeClassifier.metrics(region, bw, bh)
+                if (RedShapeClassifier.looksLikeCross(metrics)) {
+                    val cx = (bounding.x + bw / 2f) / w
+                    val cy = (bounding.y + bh / 2f) / h
+                    val score = RedShapeClassifier.crossScore(metrics)
+                    RedCircleCandidate(
+                        centerX = cx.coerceIn(0f, 1f),
+                        centerY = cy.coerceIn(0f, 1f),
+                        radiusX = ((bw / 2f) / w).coerceIn(0f, 1f),
+                        radiusY = ((bh / 2f) / h).coerceIn(0f, 1f),
+                        confidence = (0.55f + 0.45f * score).coerceIn(0f, 1f),
+                        circularity = circularity,
+                        isCross = true
+                    )
+                } else null
             }
         } catch (e: Throwable) {
             Log.w("OpenCvRedCircle", "detect failed: ${e.message}")
@@ -88,11 +111,20 @@ class OpenCvRedCircleDetector : RedCircleDetector {
             rgba.release(); hsv.release(); mask1.release(); mask2.release(); mask.release()
         }
     }
+
+    /** 取轮廓外接矩形内的红色布尔网格（供形状分类） */
+    private fun regionOf(mask: Mat, r: org.opencv.core.Rect): BooleanArray {
+        val sub = mask.submat(r)
+        val buf = ByteArray(r.width * r.height)
+        sub.get(0, 0, buf)
+        sub.release()
+        return BooleanArray(buf.size) { buf[it].toInt() != 0 }
+    }
 }
 
 /**
  * 纯 Kotlin 兜底实现（OpenCV native 不可用时）：
- * 降采样 + 红色像素判定 + 连通域 + 圆度/填充率近似过滤。
+ * 降采样 + 红色像素判定 + 连通域 + 形状分类（圆 / 叉）。
  */
 class PixelRedCircleDetector : RedCircleDetector {
 
@@ -116,7 +148,8 @@ class PixelRedCircleDetector : RedCircleDetector {
             val r = (c shr 16) and 0xFF
             val g = (c shr 8) and 0xFF
             val b = c and 0xFF
-            red[i] = r > 100 && r > g * 1.45f && r > b * 1.45f && (r - g) > 40
+            // 放宽红色判据：偏粉/浅红/暗红
+            red[i] = r > 90 && r > g * 1.25f && r > b * 1.25f && (r - g) > 25
         }
 
         val visited = BooleanArray(w * h)
@@ -128,12 +161,10 @@ class PixelRedCircleDetector : RedCircleDetector {
             queue[tail++] = start; visited[start] = true
             var minX = w; var maxX = 0; var minY = h; var maxY = 0
             var count = 0
-            var sumX = 0L; var sumY = 0L
             while (head < tail) {
                 val idx = queue[head++]
                 val x = idx % w; val y = idx / w
                 count++
-                sumX += x; sumY += y
                 if (x < minX) minX = x; if (x > maxX) maxX = x
                 if (y < minY) minY = y; if (y > maxY) maxY = y
                 if (x > 0) { val n = idx - 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
@@ -141,27 +172,48 @@ class PixelRedCircleDetector : RedCircleDetector {
                 if (y > 0) { val n = idx - w; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
                 if (y < h - 1) { val n = idx + w; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
             }
-            val bw = (maxX - minX + 1).toFloat()
-            val bh = (maxY - minY + 1).toFloat()
-            val area = bw * bh
+            val bw = maxX - minX + 1
+            val bh = maxY - minY + 1
+            val bboxArea = bw.toFloat() * bh.toFloat()
             val minArea = w * h * 0.0006f
-            if (area < minArea || area > w * h * 0.30f) continue
-            val aspect = bw / bh.coerceAtLeast(1f)
+            if (bboxArea < minArea || bboxArea > w * h * 0.30f) continue
+            val aspect = bw.toFloat() / bh.coerceAtLeast(1)
             if (aspect < 0.45f || aspect > 2.2f) continue
-            val fill = count / area
-            if (fill < 0.42f) continue // 红叉/线条填充率低
-            val cx = (sumX.toFloat() / count) / w
-            val cy = (sumY.toFloat() / count) / h
-            val rx = (bw / 2f) / w
-            val ry = (bh / 2f) / h
+
+            val region = BooleanArray(bw * bh) { k ->
+                val xx = minX + (k % bw)
+                val yy = minY + (k / bw)
+                red[yy * w + xx]
+            }
+            val metrics = RedShapeClassifier.metrics(region, bw, bh)
+
+            if (RedShapeClassifier.looksLikeCross(metrics)) {
+                val score = RedShapeClassifier.crossScore(metrics)
+                result.add(
+                    RedCircleCandidate(
+                        centerX = (((minX + maxX) / 2f) / w).coerceIn(0f, 1f),
+                        centerY = (((minY + maxY) / 2f) / h).coerceIn(0f, 1f),
+                        radiusX = ((bw / 2f) / w).coerceIn(0f, 1f),
+                        radiusY = ((bh / 2f) / h).coerceIn(0f, 1f),
+                        confidence = (0.5f + 0.5f * score).coerceIn(0f, 1f),
+                        circularity = score,
+                        isCross = true
+                    )
+                )
+                continue
+            }
+
+            val fill = count / bboxArea
+            if (fill < 0.15f) continue // 过稀薄（噪点），丢弃；环形轮廓也能保留
             result.add(
                 RedCircleCandidate(
-                    centerX = cx.coerceIn(0f, 1f),
-                    centerY = cy.coerceIn(0f, 1f),
-                    radiusX = rx.coerceIn(0f, 1f),
-                    radiusY = ry.coerceIn(0f, 1f),
+                    centerX = (((minX + maxX) / 2f) / w).coerceIn(0f, 1f),
+                    centerY = (((minY + maxY) / 2f) / h).coerceIn(0f, 1f),
+                    radiusX = ((bw / 2f) / w).coerceIn(0f, 1f),
+                    radiusY = ((bh / 2f) / h).coerceIn(0f, 1f),
                     confidence = (0.4f + fill * 0.5f).coerceIn(0f, 1f),
-                    circularity = fill
+                    circularity = fill,
+                    isCross = false
                 )
             )
         }

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.lizard.errorpicker.App
+import com.lizard.errorpicker.data.model.Subjects
 import com.lizard.errorpicker.data.model.MasteryStatus
 import com.lizard.errorpicker.data.model.Question
 import com.lizard.errorpicker.ui.AppViewModel
@@ -99,7 +100,7 @@ fun QuestionsScreen(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("全部", "数学", "语文", "英语").forEach { s ->
+            (listOf("全部") + Subjects.ALL).forEach { s ->
                 FilterChip(
                     selected = subjectFilter == s, onClick = { subjectFilter = s }, label = { Text(s, fontSize = 12.sp) },
                     colors = FilterChipDefaults.filterChipColors(selectedContainerColor = GreenLight)

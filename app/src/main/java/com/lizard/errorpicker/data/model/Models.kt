@@ -27,14 +27,15 @@ data class LassoPolygon(
     val action: LassoAction
 )
 
-/** 红圈/红圈候选，坐标均为归一化比例 */
+/** 红圈/红圈候选，坐标均为归一化比例。isCross=true 表示红叉（X）候选 */
 data class RedCircleCandidate(
     val centerX: Float,
     val centerY: Float,
     val radiusX: Float,
     val radiusY: Float,
     val confidence: Float,
-    val circularity: Float
+    val circularity: Float,
+    val isCross: Boolean = false
 )
 
 /** 页面质量检测结果 */

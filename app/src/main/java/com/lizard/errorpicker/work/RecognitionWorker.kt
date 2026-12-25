@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 
 /**
@@ -24,6 +25,7 @@ class RecognitionWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         return try {
             val bitmap = BitmapFactory.decodeFile(imagePath)
+                ?.let { ImageOrientation.applyExifOrientation(it, imagePath) }
                 ?: return Result.failure(workDataOf(KEY_ERROR to "无法读取图片"))
             val result = RecognitionPipeline(applicationContext).process(bitmap)
             DraftStore.save(

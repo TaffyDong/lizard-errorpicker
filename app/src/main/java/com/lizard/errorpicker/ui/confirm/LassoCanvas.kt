@@ -2,6 +2,7 @@ package com.lizard.errorpicker.ui.confirm
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -24,8 +26,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.foundation.Image
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import com.lizard.errorpicker.data.model.LassoPolygon
 import com.lizard.errorpicker.data.model.LassoType
@@ -41,6 +41,9 @@ import kotlin.math.min
  *  - 套索模式：自由绘制拖动采点松手闭合；矩形/椭圆拖拽生成
  *  - 非套索模式：点击选择题目，拖拽移动裁剪框
  *  - 套索坐标全程以归一化比例（0—1）采集与存储
+ *
+ * 层级约定（关键）：图像 → 叠加绘制 Canvas（纯绘制、无 pointerInput）→ 手势 Box（透明、置顶）。
+ * 手势层必须在最上层且是唯一处理触摸的节点，否则触摸会被上层绘制节点吞掉。
  */
 @Composable
 fun LassoCanvas(
@@ -62,6 +65,9 @@ fun LassoCanvas(
     var dragStart by remember { mutableStateOf<NormPoint?>(null) }
     var dragEnd by remember { mutableStateOf<NormPoint?>(null) }
 
+    // 缓存 ImageBitmap，避免每次重组新建（否则触发重新采样/模糊）
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+
     val imageW = (bitmap?.width ?: 1000).toFloat()
     val imageH = (bitmap?.height ?: 1400).toFloat()
     val fit = LassoProcessor.computeFit(size.width.toFloat(), size.height.toFloat(), imageW, imageH)
@@ -72,87 +78,19 @@ fun LassoCanvas(
             .onSizeChanged { size = it }
             .background(Color(0xFF20241F))
     ) {
-        if (bitmap != null) {
+        // 1) 图像（底层）
+        if (imageBitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = "试卷原图",
                 contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // 套索手势
-        if (lassoMode) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(lassoType) {
-                        detectDragGestures(
-                            onDragStart = { offset ->
-                                val p = fit.screenToNorm(offset.x, offset.y)
-                                if (lassoType == LassoType.FREEHAND) {
-                                    onAddPoint(p)
-                                } else {
-                                    dragStart = p; dragEnd = p
-                                }
-                            },
-                            onDrag = { change, _ ->
-                                val p = fit.screenToNorm(change.position.x, change.position.y)
-                                if (lassoType == LassoType.FREEHAND) onAddPoint(p) else dragEnd = p
-                            },
-                            onDragEnd = {
-                                if (lassoType == LassoType.FREEHAND) {
-                                    onFinishFreehand()
-                                } else {
-                                    val s = dragStart; val e = dragEnd
-                                    if (s != null && e != null) onFinishShape(s, e)
-                                    dragStart = null; dragEnd = null
-                                }
-                            },
-                            onDragCancel = { dragStart = null; dragEnd = null }
-                        )
-                    }
-            )
-        } else {
-            // 点击选择 + 拖拽移动裁剪框
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .pointerInput(drafts, selectedId) {
-                        detectTapGestures { offset ->
-                            val p = fit.screenToNorm(offset.x, offset.y)
-                            val hit = drafts.firstOrNull { d ->
-                                LassoProcessor.pointInPolygon(
-                                    p.x, p.y,
-                                    listOf(
-                                        NormPoint(d.crop.left, d.crop.top),
-                                        NormPoint(d.crop.right, d.crop.top),
-                                        NormPoint(d.crop.right, d.crop.bottom),
-                                        NormPoint(d.crop.left, d.crop.bottom),
-                                        NormPoint(d.crop.left, d.crop.top)
-                                    )
-                                )
-                            }
-                            if (hit != null) onSelect(hit.id)
-                        }
-                    }
-                    .pointerInput(drafts, selectedId) {
-                        detectDragGestures { change, drag ->
-                            val sel = drafts.firstOrNull { it.id == selectedId } ?: return@detectDragGestures
-                            val dxN = drag.x / (imageW * fit.scale)
-                            val dyN = drag.y / (imageH * fit.scale)
-                            val r = sel.crop
-                            val w = r.width; val h = r.height
-                            val nl = (r.left + dxN).coerceIn(0f, 1f - w)
-                            val nt = (r.top + dyN).coerceIn(0f, 1f - h)
-                            onMoveCrop(sel.id, NormRect(nl, nt, nl + w, nt + h))
-                        }
-                    }
-            )
-        }
-
-        // 叠加绘制
-        Canvas(Modifier.fillMaxSize().pointerInput(Unit) {}) {
+        // 2) 叠加绘制层（纯绘制，绝不可带 pointerInput，否则会吞掉触摸）
+        Canvas(Modifier.fillMaxSize()) {
             if (size.width == 0) return@Canvas
             val sw = 2.5f * density
             // 裁剪框（所有草稿）
@@ -167,19 +105,24 @@ fun LassoCanvas(
                     style = Stroke(width = if (selected) sw * 1.6f else sw)
                 )
             }
-            // 红圈
+            // 红圈 / 红叉
             drafts.forEach { d ->
                 d.redCircles.forEach { c ->
                     val cx = fit.dx + c.centerX * imageW * fit.scale
                     val cy = fit.dy + c.centerY * imageH * fit.scale
                     val rx = c.radiusX * imageW * fit.scale
                     val ry = c.radiusY * imageH * fit.scale
-                    drawOval(
-                        color = Color(0xFFE53935),
-                        topLeft = Offset(cx - rx, cy - ry),
-                        size = Size(rx * 2, ry * 2),
-                        style = Stroke(width = sw)
-                    )
+                    if (c.isCross) {
+                        drawLine(Color(0xFFE53935), Offset(cx - rx, cy - ry), Offset(cx + rx, cy + ry), strokeWidth = sw)
+                        drawLine(Color(0xFFE53935), Offset(cx + rx, cy - ry), Offset(cx - rx, cy + ry), strokeWidth = sw)
+                    } else {
+                        drawOval(
+                            color = Color(0xFFE53935),
+                            topLeft = Offset(cx - rx, cy - ry),
+                            size = Size(rx * 2, ry * 2),
+                            style = Stroke(width = sw)
+                        )
+                    }
                 }
             }
             // 正在进行的手绘套索
@@ -228,6 +171,76 @@ fun LassoCanvas(
                 }
                 drawPath(path, color = Color(0xFF7B1FA2), style = Stroke(width = sw * 1.4f))
             }
+        }
+
+        // 3) 手势层（透明、最上层，唯一处理触摸的节点）
+        if (lassoMode) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(lassoType, size) {
+                        detectDragGestures(
+                            onDragStart = { offset ->
+                                val p = fit.screenToNorm(offset.x, offset.y)
+                                if (lassoType == LassoType.FREEHAND) {
+                                    onAddPoint(p)
+                                } else {
+                                    dragStart = p; dragEnd = p
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                val p = fit.screenToNorm(change.position.x, change.position.y)
+                                if (lassoType == LassoType.FREEHAND) onAddPoint(p) else dragEnd = p
+                            },
+                            onDragEnd = {
+                                if (lassoType == LassoType.FREEHAND) {
+                                    onFinishFreehand()
+                                } else {
+                                    val s = dragStart; val e = dragEnd
+                                    if (s != null && e != null) onFinishShape(s, e)
+                                    dragStart = null; dragEnd = null
+                                }
+                            },
+                            onDragCancel = { dragStart = null; dragEnd = null }
+                        )
+                    }
+            )
+        } else {
+            // 点击选择 + 拖拽移动裁剪框
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(drafts, selectedId, size) {
+                        detectTapGestures { offset ->
+                            val p = fit.screenToNorm(offset.x, offset.y)
+                            val hit = drafts.firstOrNull { d ->
+                                LassoProcessor.pointInPolygon(
+                                    p.x, p.y,
+                                    listOf(
+                                        NormPoint(d.crop.left, d.crop.top),
+                                        NormPoint(d.crop.right, d.crop.top),
+                                        NormPoint(d.crop.right, d.crop.bottom),
+                                        NormPoint(d.crop.left, d.crop.bottom),
+                                        NormPoint(d.crop.left, d.crop.top)
+                                    )
+                                )
+                            }
+                            if (hit != null) onSelect(hit.id)
+                        }
+                    }
+                    .pointerInput(drafts, selectedId, size) {
+                        detectDragGestures { change, drag ->
+                            val sel = drafts.firstOrNull { it.id == selectedId } ?: return@detectDragGestures
+                            val dxN = drag.x / (imageW * fit.scale)
+                            val dyN = drag.y / (imageH * fit.scale)
+                            val r = sel.crop
+                            val w = r.width; val h = r.height
+                            val nl = (r.left + dxN).coerceIn(0f, 1f - w)
+                            val nt = (r.top + dyN).coerceIn(0f, 1f - h)
+                            onMoveCrop(sel.id, NormRect(nl, nt, nl + w, nt + h))
+                        }
+                    }
+            )
         }
     }
 }

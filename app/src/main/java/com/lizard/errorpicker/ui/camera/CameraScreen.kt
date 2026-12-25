@@ -1,9 +1,13 @@
 package com.lizard.errorpicker.ui.camera
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.Intent
+import android.provider.MediaStore
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -46,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.lizard.errorpicker.data.model.Subjects
 import com.lizard.errorpicker.ui.AppViewModel
 import com.lizard.errorpicker.ui.common.PrimaryActionButton
 import com.lizard.errorpicker.ui.theme.AmberWarn
@@ -67,8 +74,17 @@ fun CameraScreen(
     val child by appVm.currentChild.collectAsStateWithLifecycle()
     var subject by remember { mutableStateOf("数学") }
 
-    val takePreview = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) vm.onBitmap(bmp)
+    val context = LocalContext.current
+    val pendingCapture = remember { mutableStateOf<File?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val f = pendingCapture.value
+        if (success && f != null && f.exists() && f.length() > 0L) {
+            vm.onCapturedImage(f)
+        } else {
+            // 取消或相机未写入：清理空占位文件
+            f?.let { if (!it.exists() || it.length() == 0L) it.delete() }
+        }
+        pendingCapture.value = null
     }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) vm.onUriPicked(uri)
@@ -87,11 +103,11 @@ fun CameraScreen(
         }
 
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("学科：", fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            listOf("数学", "语文", "英语").forEach { s ->
+            Subjects.ALL.forEach { s ->
                 FilterChip(
                     selected = subject == s,
                     onClick = { subject = s },
@@ -111,7 +127,7 @@ fun CameraScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(64.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text("在错题题号前画红圈，再拍照", color = Color.White, fontSize = 15.sp)
+                        Text("在错题题号前画红圈或红叉，再拍照", color = Color.White, fontSize = 15.sp)
                         Text("整张试卷拍全，避免反光和模糊", color = Color(0xFFB0B8AF), fontSize = 12.sp)
                     }
                 }
@@ -129,7 +145,7 @@ fun CameraScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = Color.White)
                         Spacer(Modifier.height(14.dp))
-                        listOf("检测红圈", "识别题号", "裁剪题目").forEachIndexed { i, label ->
+                        listOf("检测红圈/红叉", "识别题号", "裁剪题目").forEachIndexed { i, label ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (i < state.step) "✅" else if (i == state.step) "⏳" else "⬜", fontSize = 14.sp)
                                 Spacer(Modifier.width(6.dp))
@@ -148,7 +164,23 @@ fun CameraScreen(
 
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             if (state.imagePath == null) {
-                PrimaryActionButton(text = "拍照", onClick = { takePreview.launch(null) })
+                PrimaryActionButton(text = "拍照", onClick = {
+                    val dir = File(context.filesDir, "captures").apply { mkdirs() }
+                    val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+                    pendingCapture.value = file
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    // ActivityResultContracts.TakePicture 的 createIntent 不含 URI 授权标志，
+                    // 这里显式给系统相机授予写权限，保证全分辨率 JPEG 写入该 FileProvider 文件。
+                    val probe = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    val camPkg = context.packageManager.resolveActivity(probe, 0)?.activityInfo?.packageName
+                    if (camPkg != null) {
+                        context.grantUriPermission(
+                            camPkg, uri,
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    takePicture.launch(uri)
+                })
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(

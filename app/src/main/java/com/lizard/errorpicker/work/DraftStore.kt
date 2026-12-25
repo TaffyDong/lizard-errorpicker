@@ -54,6 +54,7 @@ object DraftStore {
                         .put("cx", c.centerX.toDouble()).put("cy", c.centerY.toDouble())
                         .put("rx", c.radiusX.toDouble()).put("ry", c.radiusY.toDouble())
                         .put("conf", c.confidence.toDouble())
+                        .put("cross", c.isCross)
                 )
             }
             jo.put("circles", cs)
@@ -80,7 +81,8 @@ object DraftStore {
                     c.optDouble("rx", 0.0).toFloat(),
                     c.optDouble("ry", 0.0).toFloat(),
                     c.optDouble("conf", 0.5).toFloat(),
-                    0f
+                    0f,
+                    c.optBoolean("cross", false)
                 )
             }
             DraftQuestion(
