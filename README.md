@@ -113,12 +113,17 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 
 ---
 
-## 4. 模型放置（本地 OCR）
-把本地中文印刷体 OCR 模型放到 `app/src/main/assets/ocr_models/`（如 `ocr_det.tflite`、`ocr_rec.tflite`、`ocr_keys.txt`），并在 `domain/ocr/OcrEngine.kt` 的 `LocalOcrEngine.recognize()` 中接入推理（PaddleOCR-Mobile / Tesseract / ONNX Runtime 均可）。
+## 4. 本地 OCR 模型（ONNX，随 APK 内置）
 
-**未放模型时**：`LocalOcrEngine.isAvailable()` 返回 false，识别返回空版面，App 明确提示“未能识别题目文字”，并提供「重试 / 套索圈选 / 手动录入」三个出口——**不臆造识别能力**。红圈检测不依赖 OCR，由 OpenCV 独立完成。
+已接入 **Indra OCR v1.2.0**（Datalab / radianceskills）ONNX 管线，随 APK 内置、100% 离线，运行期不联网：
+- 检测 `det.onnx` → 区域裁剪 → 路由 `mathcls.onnx` → 文本 `rec_cjk.onnx`(+`keys.txt`) / 公式 `math_enc.onnx` + `math_dec_init/step.onnx`(→LaTeX) → 排序拼接。
+- 模型目录 `app/src/main/assets/ocr_models/`，校验清单 `models.sha256`（加载时校验 SHA256）。
+- 张量规格与文件名映射见 `docs/OcrModelSpec.md`；许可与来源见 `MODEL_LICENSES.md`（权重为 AI PUBS OpenRAIL-M(Modified)，对外发布前须确认合规）。
+- 运行时 `com.microsoft.onnxruntime:onnxruntime-android:1.18.0`，`.onnx` 不压缩；默认仅保留 `arm64-v8a`。
 
-云端 OCR/LLM 仅在 `CloudOcrEngine` 预留接口，默认关闭，不纳入离线 MVP。
+**依然诚实降级**：模型缺失/损坏/SHA256 不符/推理异常时，`LocalOcrEngine.isAvailable()` 返回 false，`recognize()` 返回空版面，App 提示“未能识别题目文字”，提供「重试 / 套索圈选 / 手动录入」——不崩溃、不伪造结果。红圈检测不依赖 OCR（OpenCV 独立完成）。可用 `LocalOcrEngine(context, enableOnnx = false)` 关闭 OCR 回滚为空实现。
+
+云端 OCR/LLM 仍仅 `CloudOcrEngine` 预留接口，默认关闭，不纳入离线 MVP。
 
 ---
 
