@@ -234,6 +234,13 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 
 可选安装 **PaddleOCR-VL-1.6** 高精度识别插件（`.locrp`，LiteRT-LM 运行时）以提升文字/公式识别精度；**不安装时与基础版完全一致，基础识别始终离线可用**。
 
-- 下载：GitCode Releases 页 `https://gitcode.com/TaffyDong/lizard-errorpicker/releases`（附件 `lizard-ocr-paddleocr-vl-1.6-1.0.0.locrp`）
+- 下载（GitCode Release v1.4.4）：
+  - APK：`https://gitcode.com/TaffyDong/lizard-errorpicker/releases/download/v1.4.4/app-release.apk`
+  - 插件包：`https://gitcode.com/TaffyDong/lizard-errorpicker/releases/download/v1.4.4/lizard-ocr-paddleocr-vl-1.6-1.0.0.locrp`（约 1.04 GB，sha256 `7c8a4c6d6d6b81eeade5f51b8cfd289dbd2fc93fcfe439d6c4f1a300e019a5d8`）
 - 导入 3 步：下载 `.locrp` → App「我的/设置」→「高精度 OCR 插件」→「导入插件」→ 确认导入。
 - 许可：模型为 **Apache-2.0**；格式与打包说明见 `docs/OCR_PLUGIN.md`。
+
+> **导入提示**
+> - **导入完成后源文件可以删除**：导入时 App 会把模型解包到自身私有目录 `filesDir/ocr_plugin/model.litertlm`，之后不再读取你下载的那份 `.locrp`；界面提示「已导入并启用」后即可删除下载目录里的源包。**导入进行中不要删**（进度条期间仍在读源文件）。
+> - 删掉源包后，如需重装或更新插件需重新下载（约 1.04 GB）；App 内「高精度 OCR 插件 → 删除」删的是 App 私有副本。
+> - **磁盘空间**：导入瞬间临时文件与解包模型同时存在，峰值约需 3 GB 可用空间（App 内空间校验为 `modelSize × 1.2 ≈ 1.25 GB`，偏乐观），建议剩 3 GB 以上再导入。
