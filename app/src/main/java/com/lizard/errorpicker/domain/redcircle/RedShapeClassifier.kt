@@ -213,7 +213,8 @@ object RedShapeClassifier {
      * 环形判据（对手写鲁棒）：角度分箱覆盖高（闭合环）+ 中心空心 + 长宽比适中 + 填充率合理 + 尺寸下限。
      */
     fun looksLikeRing(m: RingMetrics): Boolean =
-        m.ringCoverage >= 0.80f &&
+        // ringCoverage 取 0.85：拒绝边缘断续弧（样例图最低真实环 0.94，伪弧 0.82），手写圈通常≥0.9
+        m.ringCoverage >= 0.85f &&
             m.centerCoverage <= 0.25f &&
             m.aspect in 0.60f..1.65f &&
             m.fillRatio in 0.02f..0.40f &&

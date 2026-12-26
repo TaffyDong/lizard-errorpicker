@@ -5,11 +5,10 @@ import android.util.Log
 import com.lizard.errorpicker.data.model.RedCircleCandidate
 import org.opencv.android.OpenCVLoader
 import org.opencv.android.Utils
-import org.opencv.core.Core
+import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
-import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 
@@ -29,18 +28,26 @@ class OpenCvRedCircleDetector : RedCircleDetector {
 
     override fun detect(bitmap: Bitmap): List<RedCircleCandidate> {
         val rgba = Mat()
-        val hsv = Mat()
-        val mask1 = Mat()
-        val mask2 = Mat()
         val mask = Mat()
         return try {
             Utils.bitmapToMat(bitmap, rgba)
-            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
-            // 适度放宽红色阈值（真实照片白平衡偏暖/低饱和/JPEG/抗锯齿）：交给形状判据把关
-            Core.inRange(hsv, Scalar(0.0, 80.0, 60.0), Scalar(12.0, 255.0, 255.0), mask1)
-            Core.inRange(hsv, Scalar(163.0, 80.0, 60.0), Scalar(180.0, 255.0, 255.0), mask2)
-            Core.bitwise_or(mask1, mask2, mask)
-            // 只用 3x3 close 连接断笔；不再用 5x5 open（强腐蚀会抹掉细红环）
+            // 按图自适应红色掩膜：d = R - max(G,B)，T 由全图中位数+MAD 自适应（见 RedMaskThreshold）
+            val imgW = bitmap.width
+            val imgH = bitmap.height
+            val px = IntArray(imgW * imgH)
+            bitmap.getPixels(px, 0, imgW, 0, 0, imgW, imgH)
+            val threshold = RedMaskThreshold.computeThreshold(RedMaskThreshold.buildHistogramFromPixels(px))
+            val mbytes = ByteArray(imgW * imgH)
+            for (i in px.indices) {
+                val c = px[i]
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                if (RedMaskThreshold.isRed(r, g, b, threshold)) mbytes[i] = 0xFF.toByte()
+            }
+            mask.create(imgH, imgW, CvType.CV_8UC1)
+            mask.put(0, 0, mbytes)
+            // 只用 3x3 close 连接断笔；不做强 open（会抹掉细红环）
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
             Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel)
 
@@ -109,7 +116,7 @@ class OpenCvRedCircleDetector : RedCircleDetector {
             Log.w("OpenCvRedCircle", "detect failed: ${e.message}")
             emptyList()
         } finally {
-            rgba.release(); hsv.release(); mask1.release(); mask2.release(); mask.release()
+            rgba.release(); mask.release()
         }
     }
 
@@ -132,7 +139,7 @@ class PixelRedCircleDetector : RedCircleDetector {
     override fun name(): String = "Pixel"
 
     override fun detect(bitmap: Bitmap): List<RedCircleCandidate> {
-        val maxDim = 560
+        val maxDim = 800
         val scale = minOf(1f, maxDim.toFloat() / maxOf(bitmap.width, bitmap.height))
         val bmp = if (scale < 1f) Bitmap.createScaledBitmap(
             bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
@@ -144,13 +151,10 @@ class PixelRedCircleDetector : RedCircleDetector {
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
         val red = BooleanArray(w * h)
+        val threshold = RedMaskThreshold.computeThreshold(RedMaskThreshold.buildHistogramFromPixels(pixels))
         for (i in pixels.indices) {
             val c = pixels[i]
-            val r = (c shr 16) and 0xFF
-            val g = (c shr 8) and 0xFF
-            val b = c and 0xFF
-            // 适度放宽红色判据（交给形状判据把关，避免手写文字误判）
-            red[i] = r >= 105 && (r - maxOf(g, b)) >= 40 && r >= 1.30f * g && r >= 1.30f * b
+            if (RedMaskThreshold.isRed((c ushr 16) and 0xFF, (c ushr 8) and 0xFF, c and 0xFF, threshold)) red[i] = true
         }
 
         val visited = BooleanArray(w * h)
@@ -172,6 +176,11 @@ class PixelRedCircleDetector : RedCircleDetector {
                 if (x < w - 1) { val n = idx + 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
                 if (y > 0) { val n = idx - w; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
                 if (y < h - 1) { val n = idx + w; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
+                // 8 连通（与 OpenCV findContours 一致），避免细笔画/叉被拆断
+                if (x > 0 && y > 0) { val n = idx - w - 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
+                if (x < w - 1 && y > 0) { val n = idx - w + 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
+                if (x > 0 && y < h - 1) { val n = idx + w - 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
+                if (x < w - 1 && y < h - 1) { val n = idx + w + 1; if (red[n] && !visited[n]) { visited[n] = true; queue[tail++] = n } }
             }
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
