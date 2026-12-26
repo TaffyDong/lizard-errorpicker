@@ -1,10 +1,13 @@
 package com.lizard.errorpicker
 
 import com.lizard.errorpicker.domain.redcircle.RedShapeClassifier
+import com.lizard.errorpicker.domain.redcircle.RingMetrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.hypot
 
 class RedShapeClassifierTest {
 
@@ -22,6 +25,17 @@ class RedShapeClassifierTest {
 
     /** 实心方块 */
     private fun filledGrid(n: Int): BooleanArray = BooleanArray(n * n) { true }
+
+    /** 画一个细圆环（空心），occupies 整个网格边界 */
+    private fun ringGrid(n: Int, radius: Float, thickness: Float): BooleanArray {
+        val g = grid(n)
+        val c = (n - 1) / 2f
+        for (y in 0 until n) for (x in 0 until n) {
+            val d = hypot(x - c, y - c)
+            if (abs(d - radius) <= thickness / 2f) g[y * n + x] = true
+        }
+        return g
+    }
 
     @Test
     fun lineCoverage_fullAndEmpty() {
@@ -54,16 +68,7 @@ class RedShapeClassifierTest {
     }
 
     @Test
-    fun looksLikeCircle_predicate() {
-        assertTrue(RedShapeClassifier.looksLikeCircle(0.85f, 0.7f, 1.0f))
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.3f, 0.7f, 1.0f))  // 圆度不足
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.85f, 0.2f, 1.0f)) // 填充不足
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.85f, 0.7f, 3.0f)) // 长宽比异常
-    }
-
-    @Test
     fun looksLikeCross_rejectsThinDiagonalLine() {
-        // 仅一条对角线（斜线）不应当作叉（缺少另一条对角）
         val n = 40
         val g = grid(n)
         for (i in 0 until n) g[i * n + i] = true
@@ -71,15 +76,60 @@ class RedShapeClassifierTest {
         assertFalse(RedShapeClassifier.looksLikeCross(m))
     }
 
+    // ---------------- 环形（空心圆）判据 ----------------
+
     @Test
-    fun looksLikeCircle_relaxedBoundary() {
-        // 放宽后的边界（含端点）
-        assertTrue(RedShapeClassifier.looksLikeCircle(0.40f, 0.30f, 0.40f))
-        assertTrue(RedShapeClassifier.looksLikeCircle(0.55f, 0.35f, 2.3f))
-        // 仍拒绝明显非圆
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.39f, 0.8f, 1.0f))
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.8f, 0.29f, 1.0f))
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.8f, 0.8f, 2.5f))
-        assertFalse(RedShapeClassifier.looksLikeCircle(0.35f, 0.5f, 1.0f))
+    fun thinRing_looksLikeRing() {
+        val n = 41
+        val g = ringGrid(n, radius = 20f, thickness = 1.6f)
+        val m = RedShapeClassifier.ringMetricsFromGrid(g, n, n, radiusRatio = 20f / 100f)
+        assertTrue(
+            "细环应为 ring: circ=${m.circularity} center=${m.centerCoverage} perimeter=${m.perimeterCoverage} aspect=${m.aspect}",
+            RedShapeClassifier.looksLikeRing(m)
+        )
+        assertTrue("中心应为空心", m.centerCoverage <= 0.25f)
+        assertTrue("周长应闭合", m.perimeterCoverage >= 0.55f)
+    }
+
+    @Test
+    fun filledSquare_notRing() {
+        val n = 41
+        val m = RedShapeClassifier.ringMetricsFromGrid(filledGrid(n), n, n, radiusRatio = 0.2f)
+        assertFalse("实心块不是环", RedShapeClassifier.looksLikeRing(m))
+        assertTrue("实心块中心覆盖高", m.centerCoverage > 0.25f)
+    }
+
+    @Test
+    fun jaggedStroke_notRing() {
+        val n = 41
+        val g = grid(n)
+        // 手写状锯齿笔画（横向来回，粗 3px）
+        for (x in 5 until 36) {
+            val y = if ((x / 4) % 2 == 0) 12 else 28
+            for (dy in 0..2) g[(y + dy) * n + x] = true
+        }
+        val m = RedShapeClassifier.ringMetricsFromGrid(g, n, n, radiusRatio = 0.1f)
+        assertFalse("手写锯齿笔画不是环", RedShapeClassifier.looksLikeRing(m))
+    }
+
+    @Test
+    fun diagonalLine_notRing() {
+        val n = 41
+        val g = grid(n)
+        for (i in 0 until n) g[i * n + i] = true
+        val m = RedShapeClassifier.ringMetricsFromGrid(g, n, n, radiusRatio = 0.2f)
+        assertFalse("斜线不是环", RedShapeClassifier.looksLikeRing(m))
+    }
+
+    @Test
+    fun extremeAspect_notRing() {
+        val m = RingMetrics(circularity = 0.9f, fillRatio = 0.2f, aspect = 3.0f, centerCoverage = 0.05f, perimeterCoverage = 0.9f, radiusRatio = 0.1f)
+        assertFalse("极端长宽比不是环", RedShapeClassifier.looksLikeRing(m))
+    }
+
+    @Test
+    fun tinyNoise_notRing() {
+        val m = RingMetrics(circularity = 0.9f, fillRatio = 0.2f, aspect = 1.0f, centerCoverage = 0.05f, perimeterCoverage = 0.9f, radiusRatio = 0.004f)
+        assertFalse("过小噪点不是环", RedShapeClassifier.looksLikeRing(m))
     }
 }
