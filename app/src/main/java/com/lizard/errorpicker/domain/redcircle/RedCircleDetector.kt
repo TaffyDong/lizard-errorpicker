@@ -36,9 +36,9 @@ class OpenCvRedCircleDetector : RedCircleDetector {
         return try {
             Utils.bitmapToMat(bitmap, rgba)
             Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
-            // 收紧红色阈值：明显高饱和 + 红色主导（H 两端，S≥110，V≥70）
-            Core.inRange(hsv, Scalar(0.0, 110.0, 70.0), Scalar(10.0, 255.0, 255.0), mask1)
-            Core.inRange(hsv, Scalar(170.0, 110.0, 70.0), Scalar(180.0, 255.0, 255.0), mask2)
+            // 适度放宽红色阈值（真实照片白平衡偏暖/低饱和/JPEG/抗锯齿）：交给形状判据把关
+            Core.inRange(hsv, Scalar(0.0, 80.0, 60.0), Scalar(12.0, 255.0, 255.0), mask1)
+            Core.inRange(hsv, Scalar(163.0, 80.0, 60.0), Scalar(180.0, 255.0, 255.0), mask2)
             Core.bitwise_or(mask1, mask2, mask)
             // 只用 3x3 close 连接断笔；不再用 5x5 open（强腐蚀会抹掉细红环）
             val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(3.0, 3.0))
@@ -90,7 +90,7 @@ class OpenCvRedCircleDetector : RedCircleDetector {
 
                 // 红叉（X）：对角线覆盖高、中心横竖线覆盖低（受尺寸下限约束）
                 val metrics = RedShapeClassifier.metrics(region, bw, bh)
-                if (minOf(bw, bh) >= 6 && radiusRatio >= 0.01f && RedShapeClassifier.looksLikeCross(metrics)) {
+                if (minOf(bw, bh) >= 6 && radiusRatio >= 0.005f && RedShapeClassifier.looksLikeCross(metrics)) {
                     val cx = (bounding.x + bw / 2f) / w
                     val cy = (bounding.y + bh / 2f) / h
                     val score = RedShapeClassifier.crossScore(metrics)
@@ -149,8 +149,8 @@ class PixelRedCircleDetector : RedCircleDetector {
             val r = (c shr 16) and 0xFF
             val g = (c shr 8) and 0xFF
             val b = c and 0xFF
-            // 收紧红色判据：明显高饱和 + 红色主导
-            red[i] = r >= 120 && (r - maxOf(g, b)) >= 55 && r >= 1.45f * g && r >= 1.45f * b
+            // 适度放宽红色判据（交给形状判据把关，避免手写文字误判）
+            red[i] = r >= 105 && (r - maxOf(g, b)) >= 40 && r >= 1.30f * g && r >= 1.30f * b
         }
 
         val visited = BooleanArray(w * h)
@@ -204,7 +204,7 @@ class PixelRedCircleDetector : RedCircleDetector {
                 continue
             }
             val metrics = RedShapeClassifier.metrics(region, bw, bh)
-            if (minOf(bw, bh) >= 6 && radiusRatio >= 0.01f && RedShapeClassifier.looksLikeCross(metrics)) {
+            if (minOf(bw, bh) >= 6 && radiusRatio >= 0.005f && RedShapeClassifier.looksLikeCross(metrics)) {
                 val score = RedShapeClassifier.crossScore(metrics)
                 result.add(
                     RedCircleCandidate(
