@@ -3,6 +3,7 @@ package com.lizard.errorpicker.ui.nav
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -74,7 +75,7 @@ fun AppRoot() {
     val route = backEntry?.destination?.route
 
     val start = remember { if (app.prefs.onboardingDone) Routes.HOME else Routes.ONBOARDING }
-    val topRoutes = setOf(Routes.HOME, Routes.QUESTIONS, Routes.PRACTICE, Routes.KNOWLEDGE)
+    val topRoutes = setOf(Routes.HOME, Routes.CAMERA, Routes.QUESTIONS, Routes.PRACTICE, Routes.KNOWLEDGE)
     val showBottom = route in topRoutes
 
     Scaffold(
@@ -92,7 +93,8 @@ fun AppRoot() {
                     appVm = appVm,
                     onGoCamera = { nav.navigate(Routes.CAMERA) },
                     onGoQuestions = { nav.navigate(Routes.QUESTIONS) },
-                    onManageChildren = { nav.navigate(Routes.PROFILE) }
+                    onManageChildren = { nav.navigate(Routes.PROFILE) },
+                    onOpenQuestion = { nav.navigate(Routes.questionDetail(it)) }
                 )
             }
             composable(Routes.CAMERA) {
@@ -204,7 +206,8 @@ fun AppRoot() {
 @Composable
 private fun LizardBottomBar(route: String, nav: androidx.navigation.NavHostController) {
     val items = listOf(
-        BottomItem(Routes.HOME, "拍照", Icons.Filled.PhotoCamera),
+        BottomItem(Routes.HOME, "首页", Icons.Filled.Home),
+        BottomItem(Routes.CAMERA, "拍照", Icons.Filled.PhotoCamera),
         BottomItem(Routes.QUESTIONS, "错题", Icons.Filled.MenuBook),
         BottomItem(Routes.PRACTICE, "练习", Icons.Filled.Edit),
         BottomItem(Routes.KNOWLEDGE, "讲解", Icons.Filled.Lightbulb)

@@ -11,6 +11,9 @@ import com.lizard.errorpicker.data.model.QuestionImage
 import com.lizard.errorpicker.data.seed.SeedData
 import com.lizard.errorpicker.data.storage.ImageStorage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 统一数据门面：聚合 Room DAO、图片存储、种子数据，供 ViewModel / Worker 使用 */
 class AppRepository(private val context: Context) {
@@ -54,6 +57,35 @@ class AppRepository(private val context: Context) {
         db.questionImageDao().deleteByQuestion(q.questionId)
         images.deleteQuestionDir(q.childId, q.questionId)
         db.questionDao().delete(q.questionId)
+    }
+
+    /**
+     * 批量迁移题目到新孩子：更新 Question.childId、迁移图片目录、更新 QuestionImage 的 childId 与绝对路径，
+     * 并同步修正 stemImagesJson 中旧目录前缀的绝对路径（保证新孩子下图片正常显示）。
+     */
+    suspend fun moveQuestionsToChild(questions: List<Question>, newChildId: String) = withContext(Dispatchers.IO) {
+        for (q in questions) {
+            val oldChildId = q.childId
+            val img = db.questionImageDao().getByQuestion(q.questionId)
+            var newStemJson = q.stemImagesJson
+            var newOrig = img?.originalImagePath
+            var newCrop = img?.croppedImagePath
+            if (oldChildId != newChildId) {
+                val oldDirAbs = File(images.childDir(oldChildId), q.questionId).absolutePath
+                val dest = images.moveQuestionDir(oldChildId, newChildId, q.questionId)
+                if (dest != null) {
+                    if (img != null) {
+                        newOrig = File(dest, File(img.originalImagePath).name).absolutePath
+                        newCrop = File(dest, File(img.croppedImagePath).name).absolutePath
+                    }
+                    if (newStemJson.isNotBlank()) newStemJson = newStemJson.replace(oldDirAbs, dest.absolutePath)
+                }
+            }
+            db.questionDao().upsert(q.copy(childId = newChildId, stemImagesJson = newStemJson))
+            if (img != null && newOrig != null && newCrop != null) {
+                db.questionImageDao().upsert(img.copy(childId = newChildId, originalImagePath = newOrig, croppedImagePath = newCrop))
+            }
+        }
     }
 
     // ---------------- 讲解卡 ----------------

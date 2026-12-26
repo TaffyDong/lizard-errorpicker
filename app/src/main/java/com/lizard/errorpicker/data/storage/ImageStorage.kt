@@ -43,6 +43,17 @@ class ImageStorage(private val context: Context) {
         questionDir(childId, questionId).deleteRecursively()
     }
 
+    /** 把某题的图片目录从旧孩子迁移到新孩子，返回新目录（源不存在返回 null）。 */
+    fun moveQuestionDir(oldChildId: String, newChildId: String, questionId: String): File? {
+        val src = File(childDir(oldChildId), questionId)
+        if (!src.exists()) return null
+        val dest = File(childDir(newChildId), questionId)
+        dest.deleteRecursively()
+        src.copyRecursively(dest, overwrite = true)
+        src.deleteRecursively()
+        return dest
+    }
+
     fun deleteChildDir(childId: String) {
         childDir(childId).deleteRecursively()
     }
