@@ -12,7 +12,6 @@ import androidx.lifecycle.viewModelScope
 import com.lizard.errorpicker.App
 import com.lizard.errorpicker.data.model.NormRect
 import com.lizard.errorpicker.domain.crop.BitmapCropper
-import com.lizard.errorpicker.domain.crop.NormRectMapper
 import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
@@ -101,12 +100,25 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
             state = state.copy(running = true, step = 0, statusText = "检测红圈…", message = null)
             delay(250)
             state = state.copy(step = 1, statusText = "识别题号…")
-            val bitmap = withContext(Dispatchers.IO) { decodeSampled(path) }
-            var croppedApplied = false
-            val processBitmap = if (bitmap != null && range != null) {
-                val c = runCatching { BitmapCropper.cropRect(bitmap, range) }.getOrNull()
-                if (c != null) { croppedApplied = true; c } else bitmap
-            } else bitmap
+            // 有框选范围时用更高分辨率解码，保证裁剪出的确认图清晰
+            val decodeMax = if (range != null) 2000 else 1600
+            val bitmap = withContext(Dispatchers.IO) { decodeSampled(path, decodeMax) }
+            var sourcePath = path
+            var processBitmap: Bitmap? = bitmap
+            if (bitmap != null && range != null) {
+                val cropped = runCatching { BitmapCropper.cropRect(bitmap, range) }.getOrNull()
+                if (cropped != null) {
+                    // 以“框选出的子图”作为本次识别与确认的源：确认页只显示框选区域，
+                    // 且不改动/不删除原图文件（原图 path 不变，仅本次使用子图）。
+                    val dir = File(getApplication<Application>().filesDir, "captures").apply { mkdirs() }
+                    val target = File(dir, "range_${System.currentTimeMillis()}.jpg")
+                    withContext(Dispatchers.IO) {
+                        target.outputStream().use { cropped.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                    }
+                    sourcePath = target.absolutePath
+                    processBitmap = cropped
+                }
+            }
             val result = if (processBitmap != null) withContext(Dispatchers.Default) { pipeline.process(processBitmap) } else null
             state = state.copy(step = 2, statusText = "裁剪题目…")
             delay(200)
@@ -115,16 +127,7 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                 onDone(null)
                 return@launch
             }
-            // 子图归一化坐标 -> 整图归一化坐标
-            val drafts = if (croppedApplied && range != null) {
-                result.drafts.map { d ->
-                    d.copy(
-                        crop = NormRectMapper.mapRect(d.crop, range),
-                        redCircles = d.redCircles.map { NormRectMapper.mapCircle(it, range) }
-                    )
-                }
-            } else result.drafts
-            val msg = if (croppedApplied) "已按框选范围识别：" + result.message else result.message
+            val msg = if (sourcePath != path) "已按框选范围识别：" + result.message else result.message
             val draftId = UUID.randomUUID().toString()
             DraftStore.save(
                 getApplication(),
@@ -132,11 +135,11 @@ class CameraViewModel(app: Application) : AndroidViewModel(app) {
                     draftId = draftId,
                     childId = childId,
                     subject = subject,
-                    imagePath = path,
+                    imagePath = sourcePath,
                     message = msg,
                     qualityProblems = result.quality.problems(),
                     circleCount = result.circleCount,
-                    drafts = drafts
+                    drafts = result.drafts
                 )
             )
             state = state.copy(running = false, doneDraftId = draftId, message = msg)

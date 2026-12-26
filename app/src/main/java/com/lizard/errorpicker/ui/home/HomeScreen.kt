@@ -55,7 +55,8 @@ fun HomeScreen(
     appVm: AppViewModel,
     onGoCamera: () -> Unit,
     onGoQuestions: () -> Unit,
-    onManageChildren: () -> Unit
+    onManageChildren: () -> Unit,
+    onOpenQuestion: (String) -> Unit
 ) {
     val context = LocalContext.current
     val repo = (context.applicationContext as App).repository
@@ -115,7 +116,7 @@ fun HomeScreen(
         } else {
             LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(recent, key = { it.questionId }) { q ->
-                    SectionCard {
+                    SectionCard(modifier = Modifier.clickable { onOpenQuestion(q.questionId) }) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val path = thumbs[q.questionId]
                             if (path != null) {
