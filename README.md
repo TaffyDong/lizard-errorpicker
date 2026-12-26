@@ -229,3 +229,11 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 
 详见 `MODEL_LICENSES.md`、`docs/OcrAcceptance.md`、`docs/已知限制与后续迭代.md`。
 
+
+## 高精度 OCR 插件（可选）
+
+可选安装 **PaddleOCR-VL-1.6** 高精度识别插件（`.locrp`，LiteRT-LM 运行时）以提升文字/公式识别精度；**不安装时与基础版完全一致，基础识别始终离线可用**。
+
+- 下载：GitCode Releases 页 `https://gitcode.com/TaffyDong/lizard-errorpicker/releases`（附件 `lizard-ocr-paddleocr-vl-1.6-1.0.0.locrp`）
+- 导入 3 步：下载 `.locrp` → App「我的/设置」→「高精度 OCR 插件」→「导入插件」→ 确认导入。
+- 许可：模型为 **Apache-2.0**；格式与打包说明见 `docs/OCR_PLUGIN.md`。
