@@ -1,11 +1,12 @@
 package com.lizard.errorpicker.ui.camera
 
-import androidx.activity.compose.rememberLauncherForActivityResult
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -34,9 +33,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,10 +50,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.lizard.errorpicker.data.model.NormRect
 import com.lizard.errorpicker.data.model.Subjects
+import com.lizard.errorpicker.domain.imaging.ImageOrientation
 import com.lizard.errorpicker.ui.AppViewModel
 import com.lizard.errorpicker.ui.common.PrimaryActionButton
 import com.lizard.errorpicker.ui.theme.AmberWarn
@@ -61,6 +65,8 @@ import com.lizard.errorpicker.ui.theme.GreenPrimary
 import com.lizard.errorpicker.ui.theme.SoftBg
 import com.lizard.errorpicker.ui.theme.TextPrimary
 import com.lizard.errorpicker.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
@@ -76,12 +82,16 @@ fun CameraScreen(
 
     val context = LocalContext.current
     val pendingCapture = remember { mutableStateOf<File?>(null) }
+    var showCropEditor by remember { mutableStateOf(false) }
+    val editorBitmap by produceState<Bitmap?>(initialValue = null, state.imagePath, showCropEditor) {
+        value = if (showCropEditor) withContext(Dispatchers.IO) { decodeOriented(state.imagePath) } else null
+    }
+
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val f = pendingCapture.value
         if (success && f != null && f.exists() && f.length() > 0L) {
             vm.onCapturedImage(f)
         } else {
-            // 取消或相机未写入：清理空占位文件
             f?.let { if (!it.exists() || it.length() == 0L) it.delete() }
         }
         pendingCapture.value = null
@@ -120,8 +130,7 @@ fun CameraScreen(
         Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
             if (state.imagePath == null) {
                 Box(
-                    Modifier.fillMaxSize()
-                        .background(Color(0xFF20241F), RoundedCornerShape(16.dp)),
+                    Modifier.fillMaxSize().background(Color(0xFF20241F), RoundedCornerShape(16.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -138,6 +147,15 @@ fun CameraScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFF20241F))
                 )
+                if (state.recognitionRange != null) {
+                    Text(
+                        "已框选识别范围",
+                        color = Color.White, fontSize = 11.sp,
+                        modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                            .background(Color(0x99000000), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
             }
 
             if (state.running) {
@@ -169,15 +187,10 @@ fun CameraScreen(
                     val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
                     pendingCapture.value = file
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    // ActivityResultContracts.TakePicture 的 createIntent 不含 URI 授权标志，
-                    // 这里显式给系统相机授予写权限，保证全分辨率 JPEG 写入该 FileProvider 文件。
                     val probe = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
                     val camPkg = context.packageManager.resolveActivity(probe, 0)?.activityInfo?.packageName
                     if (camPkg != null) {
-                        context.grantUriPermission(
-                            camPkg, uri,
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION
-                        )
+                        context.grantUriPermission(camPkg, uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     takePicture.launch(uri)
                 })
@@ -196,6 +209,22 @@ fun CameraScreen(
                     ) { Text("批量导入") }
                 }
             } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { if (!state.running) showCropEditor = true },
+                        modifier = Modifier.weight(1f).height(46.dp)
+                    ) { Text("裁剪 / 框选范围") }
+                    if (state.recognitionRange != null) {
+                        TextButton(onClick = { vm.clearRecognitionRange() }) { Text("清除框选") }
+                    }
+                }
+                if (state.recognitionRange != null) {
+                    Text("已框选识别范围（仅本次识别，原图不变）", fontSize = 12.sp, color = GreenPrimary, modifier = Modifier.padding(bottom = 6.dp))
+                }
                 PrimaryActionButton(
                     text = "开始识别",
                     enabled = !state.running,
@@ -211,4 +240,32 @@ fun CameraScreen(
             }
         }
     }
+
+    if (showCropEditor) {
+        val bmp = editorBitmap
+        if (bmp != null) {
+            CropRangeEditor(
+                bitmap = bmp,
+                initialRange = state.recognitionRange ?: NormRect(0f, 0f, 1f, 1f),
+                onCancel = { showCropEditor = false },
+                onConfirmRange = { r -> vm.setRecognitionRange(r); showCropEditor = false },
+                onConfirmCrop = { r -> vm.cropPhoto(r); showCropEditor = false }
+            )
+        }
+    }
+}
+
+/** 读取图片并应用 EXIF 方向（用于裁剪/框选编辑显示）。 */
+private fun decodeOriented(path: String?, maxSide: Int = 2000): Bitmap? {
+    if (path.isNullOrBlank()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bmp = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
+        ImageOrientation.applyExifOrientation(bmp, path)
+    }.getOrNull()
 }

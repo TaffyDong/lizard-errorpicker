@@ -25,6 +25,7 @@ import com.lizard.errorpicker.domain.crop.LassoProcessor
 import com.lizard.errorpicker.domain.crop.RotationTransform
 import com.lizard.errorpicker.domain.group.StemGroupMerge
 import com.lizard.errorpicker.domain.imaging.ImageOrientation
+import com.lizard.errorpicker.domain.layout.LayoutAnalyzer
 import com.lizard.errorpicker.domain.ocr.OcrEngineFactory
 import com.lizard.errorpicker.domain.pipeline.RecognitionPipeline
 import com.lizard.errorpicker.work.DraftBundle
@@ -296,17 +297,41 @@ class ConfirmViewModel(app: Application) : AndroidViewModel(app) {
         pendingPolygon = null; lassoMode = false; lassoPurpose = LassoPurpose.CROP; currentPoints = emptyList(); updateFlags()
     }
 
-    /** 补充为新错题（CROP 用途） */
+    /** 补充为新错题（CROP 用途）：先加入列表并执行 OCR 自动填题干/题号 */
     fun applyAdd(poly: LassoPolygon) {
         snapshot()
+        val page = pages.firstOrNull { it.id == currentPageId }
+        val newId = UUID.randomUUID().toString()
         val newDraft = EditableDraft(
-            id = UUID.randomUUID().toString(), numberText = "?", stem = "", crop = poly.bounds,
+            id = newId, numberText = "?", stem = "", crop = poly.bounds,
             confidence = 1f, lowConfidence = false, redCircles = emptyList(),
             lassoPolygons = listOf(poly.copy(action = LassoAction.ADD)), pageId = currentPageId ?: ""
         )
-        drafts = drafts + newDraft; selectedId = newDraft.id
-        message = "已用套索补充一道错题"
+        drafts = drafts + newDraft; selectedId = newId
+        message = "正在识别…"
         pendingPolygon = null; lassoMode = false; lassoPurpose = LassoPurpose.CROP; currentPoints = emptyList(); updateFlags()
+        if (page == null) { message = "已补充新错题，未识别出文字，可手动修正"; return }
+        viewModelScope.launch {
+            val cropped = runCatching { BitmapCropper.cropPolygon(page.bitmap, poly.points, poly.bounds) }.getOrElse {
+                runCatching { BitmapCropper.cropRect(page.bitmap, poly.bounds) }.getOrNull()
+            }
+            var text = ""
+            var number: String? = null
+            if (cropped != null) {
+                val layout = withContext(Dispatchers.Default) { OcrEngineFactory.local(getApplication()).recognize(cropped) }
+                val sorted = layout.lines.sortedBy { it.top }
+                text = sorted.joinToString("\n") { it.text.trim() }.trim()
+                number = sorted.firstOrNull()?.let { LayoutAnalyzer.extractNumber(it.text.trim()) }
+            }
+            drafts = drafts.map {
+                if (it.id == newId) it.copy(
+                    stem = text,
+                    numberText = number?.takeIf { n -> n.isNotBlank() } ?: it.numberText,
+                    lowConfidence = text.isBlank()
+                ) else it
+            }
+            message = if (text.isBlank()) "已补充新错题，未识别出文字，可手动修正" else "已补充新错题并识别文字"
+        }
     }
 
     /** 框选题干：裁剪区域 -> OCR -> 追加/替换到当前 draft 题干，并保留框选图片 */
