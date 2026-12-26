@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.lizard.errorpicker.App
 import com.lizard.errorpicker.data.model.Question
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginStore
 import com.lizard.errorpicker.ui.AppViewModel
 import com.lizard.errorpicker.ui.common.ChildSwitchSheet
 import com.lizard.errorpicker.ui.common.ChildSwitcher
@@ -63,6 +65,8 @@ fun HomeScreen(
     val child by appVm.currentChild.collectAsStateWithLifecycle()
     val children by appVm.children.collectAsStateWithLifecycle()
     var showSheet by remember { mutableStateOf(false) }
+    val ocrStore = remember { OcrPluginStore(context) }
+    var showOcrHint by remember { mutableStateOf(!ocrStore.isHomeHintShown()) }
 
     val total by produceState(0, child?.childId) {
         value = child?.let { repo.questionCount(it.childId) } ?: 0
@@ -81,6 +85,15 @@ fun HomeScreen(
         Column(Modifier.padding(14.dp)) {
             ChildSwitcher(child = child, onSwitch = { showSheet = true })
             Spacer(Modifier.height(14.dp))
+            if (showOcrHint) {
+                SectionCard {
+                    Column {
+                        Text("基础识别已启用；想要更准的公式识别，可在「我的/设置」里导入高精度插件（可选）。", fontSize = 12.sp, color = TextSecondary)
+                        TextButton(onClick = { ocrStore.setHomeHintShown(); showOcrHint = false }) { Text("知道了") }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             // 大号拍照识题按钮（唯一主按钮）
             Button(
                 onClick = onGoCamera,

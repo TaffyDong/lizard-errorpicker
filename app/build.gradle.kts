@@ -81,6 +81,8 @@ dependencies {
 
     // 本地 OCR 运行时（锁定稳定版本，不使用动态版本）
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+    // 高精度 OCR 插件运行时（LiteRT-LM，按需加载外部 .locrp 模型）
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
