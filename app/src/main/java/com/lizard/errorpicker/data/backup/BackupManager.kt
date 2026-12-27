@@ -10,8 +10,10 @@ import java.util.zip.ZipOutputStream
 
 /**
  * 本地 zip 备份 / 导入恢复：
- *  - 打包数据库文件 + 私有目录图片（数据库只存路径），manifest.txt 记录版本
+ *  - 打包数据库文件 + 私有目录图片（数据库只存路径）+ 红圈校准数据（calibration/ 段）
+ *  - manifest.txt 记录版本
  *  - 导入前会自动关闭数据库连接，替换后重建，避免脏读
+ *  - 校准数据：旧备份（无 calibration/ 段）保持现有校准不变；替换失败回滚保留旧数据
  */
 class BackupManager(private val context: Context, private val resetDb: () -> Unit, private val dbFile: () -> File) {
 
@@ -36,6 +38,8 @@ class BackupManager(private val context: Context, private val resetDb: () -> Uni
                     putFile(zos, f, "images/" + f.relativeTo(images).path)
                 }
             }
+            val calib = File(context.filesDir, "redcircle_calib")
+            if (calib.exists()) BackupZip.writeCalibration(zos, calib)
         }
         context.contentResolver.openOutputStream(uri)?.use { out ->
             zipFile.inputStream().use { it.copyTo(out) }
@@ -80,6 +84,13 @@ class BackupManager(private val context: Context, private val resetDb: () -> Uni
             dest.deleteRecursively()
             dest.mkdirs()
             restoredImages.copyRecursively(dest, overwrite = true)
+        }
+        // 校准目录：旧备份（无 calibration/ 段）保持现有校准不变；替换失败回滚并保留旧数据
+        val restoredCalib = File(tmp, "calibration")
+        if (restoredCalib.exists() &&
+            !BackupZip.restoreCalibration(restoredCalib, File(context.filesDir, "redcircle_calib"))
+        ) {
+            error("校准数据替换失败，已保留旧数据")
         }
         tmp.deleteRecursively()
         Log.i("BackupManager", "restore done")

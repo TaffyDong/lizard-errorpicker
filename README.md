@@ -143,7 +143,7 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 两个 JSON 也可直接替换 `assets/knowledge_cards/`、`assets/practice_bank/` 下同名文件，首次启动自动入库（`SeedData`）。
 
 ### 5.3 备份/恢复
-“我的 → 导出备份(zip)”打包数据库文件 + 私有目录图片；“导入恢复”解压覆盖（会关闭并重建数据库连接）。
+“我的 → 导出备份(zip)”打包数据库文件 + 私有目录图片 + 红圈校准数据（`calibration/` 段）；“导入恢复”解压覆盖（会关闭并重建数据库连接；旧备份无校准段时保留现有校准不变）。
 
 ---
 

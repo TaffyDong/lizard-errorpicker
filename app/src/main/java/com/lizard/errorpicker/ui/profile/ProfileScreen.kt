@@ -267,7 +267,7 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 ) { Text("导入恢复") }
             }
-            Text("备份包含数据库与图片；导入会覆盖当前数据。", fontSize = 12.sp, color = TextSecondary)
+            Text("备份包含数据库、图片与红圈校准数据；导入会覆盖当前数据。", fontSize = 12.sp, color = TextSecondary)
 
             Spacer(Modifier.height(8.dp))
             Text("关于", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
