@@ -55,6 +55,7 @@ import com.lizard.errorpicker.data.model.MasteryStatus
 import com.lizard.errorpicker.data.model.Question
 import com.lizard.errorpicker.data.model.QuestionImage
 import com.lizard.errorpicker.domain.group.StemGroupMerge
+import com.lizard.errorpicker.ui.common.LatexText
 import com.lizard.errorpicker.ui.common.SectionCard
 import com.lizard.errorpicker.ui.theme.GreenLight
 import com.lizard.errorpicker.ui.theme.GreenPrimary
@@ -126,7 +127,7 @@ fun QuestionDetailScreen(
                     Column {
                         Text("第${q.number}题 · ${q.subject}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         Spacer(Modifier.height(4.dp))
-                        InfoLine("题干", q.stem.ifBlank { "（无）" })
+                        InfoLineLatex("题干", q.stem.ifBlank { "（无）" })
                         InfoLine("知识点", q.knowledgePoint.ifBlank { "（未标注）" })
                         InfoLine("错因", q.errorReason.ifBlank { "（未填写）" })
                         InfoLine("来源", q.source.ifBlank { "拍照识题" })
@@ -246,5 +247,13 @@ private fun InfoLine(label: String, value: String) {
     Row(Modifier.padding(vertical = 3.dp)) {
         Text("$label：", fontSize = 13.sp, color = TextSecondary, modifier = Modifier.width(64.dp))
         Text(value, fontSize = 13.sp, color = TextPrimary, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun InfoLineLatex(label: String, value: String) {
+    Row(Modifier.padding(vertical = 3.dp)) {
+        Text("$label：", fontSize = 13.sp, color = TextSecondary, modifier = Modifier.width(64.dp))
+        LatexText(text = value, modifier = Modifier.weight(1f), fontSizeSp = 13f, color = TextPrimary)
     }
 }

@@ -10,8 +10,12 @@ import com.lizard.errorpicker.data.model.RedCircleCandidate
 import com.lizard.errorpicker.domain.crop.QuestionCropper
 import com.lizard.errorpicker.domain.layout.LayoutAnalyzer
 import com.lizard.errorpicker.domain.ocr.OcrEngineFactory
+import com.lizard.errorpicker.domain.ocr.text.OcrCharacterWhitelist
+import com.lizard.errorpicker.domain.cloud.CloudEnhancementManager
+import com.lizard.errorpicker.domain.crop.BitmapCropper
 import com.lizard.errorpicker.domain.quality.QualityChecker
 import com.lizard.errorpicker.domain.redcircle.RedCircleDetection
+import com.lizard.errorpicker.domain.redcircle.calibration.RedCircleCalibrationManager
 
 /** 单题草稿（待确认） */
 data class DraftQuestion(
@@ -47,10 +51,26 @@ class RecognitionPipeline(private val context: Context) {
     suspend fun process(bitmap: Bitmap): RecognitionResult {
         val quality = QualityChecker.check(bitmap)
         val ocr = OcrEngineFactory.local(context)
-        val layout = LayoutAnalyzer.buildLayout(ocr.recognize(bitmap).lines)
-        val detector = RedCircleDetection.get()
+        val rawLines = ocr.recognize(bitmap).lines
+        var removedChars = 0
+        val filteredLines = rawLines.mapNotNull { l ->
+            val f = OcrCharacterWhitelist.filter(l.text)
+            removedChars += f.removed
+            if (f.text.isBlank() && l.text.isNotBlank()) null else l.copy(text = f.text)
+        }
+        if (removedChars > 0) Log.i(TAG, "OCR 字符白名单剔除 $removedChars 个字符")
+        val layout = LayoutAnalyzer.buildLayout(filteredLines)
+        val detector = RedCircleDetection.get(context)
         val rawCircles = detector.detect(bitmap)
-        val circles = QuestionCropper.mergeOverlapping(rawCircles)
+        // 6.7 个人本地校准：未启用/异常时原样返回主检测结果
+        val calibrated = runCatching {
+            RedCircleCalibrationManager(context).enhance(rawCircles, bitmap)
+        }.getOrElse { rawCircles }
+        // 7.4 云端红圈增强：默认关闭；未启用/失败/超时自动回退本地结果
+        val cloudCircles = runCatching {
+            CloudEnhancementManager(context).enhanceRedCircles(calibrated, bitmap)
+        }.getOrElse { calibrated }
+        val circles = QuestionCropper.mergeOverlapping(cloudCircles)
 
         if (layout.lines.isEmpty()) {
             return RecognitionResult(
@@ -76,12 +96,25 @@ class RecognitionPipeline(private val context: Context) {
         }
 
         val crops = QuestionCropper.locate(layout, circles)
+        // 7.5 云端 OCR 增强：默认关闭；失败/空内容保持本地文本
+        val cloudMgr = runCatching { CloudEnhancementManager(context) }.getOrNull()
         val drafts = crops.map { c ->
-            val low = c.confidence < 0.55f || c.stem.isBlank()
+            val cropRect = NormRect(c.left, c.top, c.right, c.bottom)
+            var stem = c.stem
+            if (cloudMgr != null) {
+                val enhanced = runCatching {
+                    val crop = BitmapCropper.cropRect(bitmap, cropRect)
+                    val t = cloudMgr.enhanceOcrText(crop, stem)
+                    if (crop !== bitmap) crop.recycle()
+                    t
+                }.getOrNull()
+                if (!enhanced.isNullOrBlank()) stem = enhanced
+            }
+            val low = c.confidence < 0.55f || stem.isBlank()
             DraftQuestion(
                 numberText = c.numberText,
-                stem = c.stem,
-                crop = NormRect(c.left, c.top, c.right, c.bottom),
+                stem = stem,
+                crop = cropRect,
                 confidence = c.confidence,
                 lowConfidence = low,
                 redCircles = circles.filter { circleAssociatesTo(it, c.top) }

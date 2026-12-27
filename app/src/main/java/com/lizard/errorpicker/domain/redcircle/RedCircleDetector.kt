@@ -1,5 +1,6 @@
 package com.lizard.errorpicker.domain.redcircle
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import com.lizard.errorpicker.data.model.RedCircleCandidate
@@ -243,17 +244,19 @@ object RedCircleDetection {
     var openCvReady: Boolean = false
         private set
 
-    fun get(): RedCircleDetector {
+    fun get(context: Context): RedCircleDetector {
         cached?.let { return it }
         synchronized(this) {
             cached?.let { return it }
-            val selected: RedCircleDetector = try {
+            val onnx = RedCircleOnnxDetector(context)
+            val opencv: RedCircleDetector? = try {
                 openCvReady = OpenCVLoader.initLocal()
-                if (openCvReady) OpenCvRedCircleDetector() else PixelRedCircleDetector()
+                if (openCvReady) OpenCvRedCircleDetector() else null
             } catch (e: Throwable) {
-                Log.w("RedCircleDetection", "OpenCV init failed, fallback pixel: ${e.message}")
-                PixelRedCircleDetector()
+                Log.w("RedCircleDetection", "OpenCV init failed: ${e.message}")
+                null
             }
+            val selected: RedCircleDetector = FallbackChainRedCircleDetector(onnx, opencv, PixelRedCircleDetector())
             cached = selected
             return selected
         }

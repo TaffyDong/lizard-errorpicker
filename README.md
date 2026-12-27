@@ -218,6 +218,7 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
   3. **署名与随附**：分发时必须随附完整许可证、`NOTICE.txt` 及相应署名。
 - **发布前必读**：**对外公开发布 / 商业使用前，必须先完成法务确认**；若无法接受上述条件，**必须替换为可完全自由再分发的模型**，否则不得打包分发。OCR、存储、可选云端接口均可替换。
 - **随包许可文件**：`assets/ocr_models/MODEL-LICENSE.txt`（OpenRAIL-M 全文）、`assets/ocr_models/NOTICE.txt`（引擎 Apache-2.0 署名 + 权重来源/许可）；汇总见根目录 `MODEL_LICENSES.md`。
+- **红圈/红叉检测模型（新增）**：`assets/models/redcircle_det.onnx`（Ultralytics YOLO11x 自训练权重，ONNX int8 量化，55 MB，SHA256 `dafd046e…effd2`），模型元数据声明 **AGPL-3.0** 许可；对外分发前同样须评估 AGPL-3.0 的开源义务，或替换为可自由分发模型。详见 `MODEL_LICENSES.md` 第 6 节。
 - **运行时依赖**：`com.microsoft.onnxruntime:onnxruntime-android:1.18.0`（Apache-2.0）。
 
 ### 12.1 其它已知限制
@@ -244,3 +245,11 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 > - **导入完成后源文件可以删除**：导入时 App 会把模型解包到自身私有目录 `filesDir/ocr_plugin/model.litertlm`，之后不再读取你下载的那份 `.locrp`；界面提示「已导入并启用」后即可删除下载目录里的源包。**导入进行中不要删**（进度条期间仍在读源文件）。
 > - 删掉源包后，如需重装或更新插件需重新下载（约 1.04 GB）；App 内「高精度 OCR 插件 → 删除」删的是 App 私有副本。
 > - **磁盘空间**：导入瞬间临时文件与解包模型同时存在，峰值约需 3 GB 可用空间（App 内空间校验为 `modelSize × 1.2 ≈ 1.25 GB`，偏乐观），建议剩 3 GB 以上再导入。
+
+## v1.5 新能力（本轮，离线核心不回归）
+
+- **内置 ONNX 红圈/红叉主检测**：`assets/models/redcircle_det.onnx`（YOLO11x int8 量化，55 MB，随包内置；运行时校验 SHA256，缺失/不匹配自动回退 OpenCV；详见 `docs/REDCIRCLE_CALIBRATION.md`）。
+- **个人本地校准（可选）**：设置页「红圈/红叉个人校准」，本机样本训练轻量 MLP（未达阈值不影响主检测），支持导出/导入 `redcircle_calib_v1.zip` 与重置。
+- **OCR 数学公式显示**：`$...$` / `$$...$$` 用 Markwon + JLaTeXMath **离线**渲染，详情页题干已接入，失败回退原文。
+- **OCR 字符白名单**：输出仅保留中英文/数字/数学符号/希腊字母/LaTeX 命令字符，过滤假名/谚文/西里尔；不改变存储与备份结构。
+- **OpenAI 兼容云端增强（默认关闭）**：设置页可配置 Base URL / API Key / Model 等；红圈与 OCR 可选增强，超时/401/非 JSON/`response_format` 400 均回退本地，API Key 不明文打印。详见 `docs/CLOUD_ENHANCEMENT.md`。
