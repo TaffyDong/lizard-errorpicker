@@ -2,8 +2,10 @@ package com.lizard.errorpicker
 
 import com.lizard.errorpicker.data.model.NormRect
 import com.lizard.errorpicker.data.model.RedCircleCandidate
+import com.lizard.errorpicker.domain.redcircle.calibration.CalibrationSampleCounts
 import com.lizard.errorpicker.domain.redcircle.calibration.RedCircleCalibrationArchive
 import com.lizard.errorpicker.domain.redcircle.calibration.RedCircleCalibrationPolicy
+import com.lizard.errorpicker.domain.redcircle.calibration.RedCircleLocalModel
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +111,117 @@ class RedCircleCalibrationFlowTest {
         assertEquals(oldIndexBefore, File(calib, "samples/index.jsonl").readText())
         assertFalse(File(calib, "model.json").length() == 0L)
         root.deleteRecursively()
+    }
+
+
+    private fun newCalibDir(root: File): File {
+        val calib = File(root, "redcircle_calib").apply { mkdirs() }
+        File(calib, "samples/crops").mkdirs()
+        File(calib, "model.json").writeText(modelJson())
+        File(calib, "samples/index.jsonl").writeText(
+            JSONObject().put("id", "s1").put("label", 1).put("cropPath", "x").toString() + "\n"
+        )
+        return calib
+    }
+
+    private fun repackZip(src: File, dst: File, editManifest: ((JSONObject) -> Unit)? = null) {
+        val tmp = createTempDir("repack")
+        java.util.zip.ZipInputStream(src.inputStream()).use { zis ->
+            var e = zis.nextEntry
+            while (e != null) {
+                val f = File(tmp, e.name); f.parentFile?.mkdirs()
+                if (!e.isDirectory) f.outputStream().use { zis.copyTo(it) }
+                zis.closeEntry(); e = zis.nextEntry
+            }
+        }
+        if (editManifest != null) {
+            val mf = File(tmp, "manifest.json")
+            val m = JSONObject(mf.readText()); editManifest(m); mf.writeText(m.toString())
+        }
+        java.util.zip.ZipOutputStream(dst.outputStream()).use { zos ->
+            tmp.walkTopDown().filter { it.isFile }.forEach { f ->
+                zos.putNextEntry(java.util.zip.ZipEntry(f.relativeTo(tmp).path))
+                zos.write(f.readBytes()); zos.closeEntry()
+            }
+        }
+        tmp.deleteRecursively()
+    }
+
+    @Test
+    fun counts_thresholdsGateCalibration() {
+        assertFalse(CalibrationSampleCounts(4, 5, 10).enabled)
+        assertFalse(CalibrationSampleCounts(5, 4, 10).enabled)
+        assertFalse(CalibrationSampleCounts(5, 5, 9).enabled)
+        assertTrue(CalibrationSampleCounts(5, 5, 10).enabled)
+    }
+
+    @Test
+    fun import_corruptZip_returnsError_preservesOldData() {
+        val root = createTempDir("calib_corrupt")
+        val old = newCalibDir(root)
+        val before = File(old, "samples/index.jsonl").readText()
+        val bad = File(root, "bad.zip").apply { writeText("not a zip") }
+        val res = RedCircleCalibrationArchive.import(bad, old)
+        assertTrue(res is RedCircleCalibrationArchive.ImportResult.Error)
+        assertEquals(before, File(old, "samples/index.jsonl").readText())
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun import_missingManifest_returnsError_preservesOldData() {
+        val root = createTempDir("calib_nomani")
+        val old = newCalibDir(root)
+        val before = File(old, "samples/index.jsonl").readText()
+        val zip = File(root, "nomani.zip")
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { zos ->
+            zos.putNextEntry(java.util.zip.ZipEntry("foo.txt"))
+            zos.write("x".toByteArray()); zos.closeEntry()
+        }
+        val res = RedCircleCalibrationArchive.import(zip, old)
+        assertTrue(res is RedCircleCalibrationArchive.ImportResult.Error)
+        assertEquals(before, File(old, "samples/index.jsonl").readText())
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun import_modelShaMismatch_returnsError_preservesOldData() {
+        val root = createTempDir("calib_sha")
+        val src = newCalibDir(root)
+        val zip = File(root, "good.zip")
+        assertTrue(RedCircleCalibrationArchive.export(src, zip))
+        val bad = File(root, "badsha.zip")
+        repackZip(zip, bad) { it.put("modelSha256", "deadbeef") }
+        val oldRoot = File(root, "old").apply { mkdirs() }
+        val old = newCalibDir(oldRoot)
+        val before = File(old, "samples/index.jsonl").readText()
+        val res = RedCircleCalibrationArchive.import(bad, old)
+        assertTrue(res is RedCircleCalibrationArchive.ImportResult.Error)
+        assertEquals(before, File(old, "samples/index.jsonl").readText())
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun import_illegalLabel_returnsError_preservesOldData() {
+        val root = createTempDir("calib_label")
+        val src = newCalibDir(root)
+        File(src, "samples/index.jsonl").writeText(
+            JSONObject().put("id", "bad").put("label", 7).put("cropPath", "x").toString() + "\n"
+        )
+        val zip = File(root, "label.zip")
+        assertTrue(RedCircleCalibrationArchive.export(src, zip))
+        val oldRoot = File(root, "old").apply { mkdirs() }
+        val old = newCalibDir(oldRoot)
+        val before = File(old, "samples/index.jsonl").readText()
+        val res = RedCircleCalibrationArchive.import(zip, old)
+        assertTrue(res is RedCircleCalibrationArchive.ImportResult.Error)
+        assertEquals(before, File(old, "samples/index.jsonl").readText())
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun localModel_invalidJson_returnsNull() {
+        assertTrue(RedCircleLocalModel.fromJson("{not json") == null)
+        assertTrue(RedCircleLocalModel.fromJson("") == null)
     }
 
     private fun modelJson(): String {
