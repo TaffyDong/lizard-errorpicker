@@ -1,5 +1,7 @@
 package com.lizard.errorpicker.ui.profile
 
+import android.content.Context
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -46,6 +49,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lizard.errorpicker.App
 import com.lizard.errorpicker.data.model.ChildProfile
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginEngineHolder
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginManifest
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginPackage
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginState
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginStore
+import com.lizard.errorpicker.domain.ocr.plugin.PluginError
+import com.lizard.errorpicker.domain.ocr.plugin.PluginReadResult
 import com.lizard.errorpicker.ui.AppViewModel
 import com.lizard.errorpicker.ui.common.SectionCard
 import com.lizard.errorpicker.ui.theme.GreenLight
@@ -53,7 +63,12 @@ import com.lizard.errorpicker.ui.theme.GreenPrimary
 import com.lizard.errorpicker.ui.theme.SoftBg
 import com.lizard.errorpicker.ui.theme.TextPrimary
 import com.lizard.errorpicker.ui.theme.TextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.zip.ZipFile
 
 @Composable
 fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
@@ -70,6 +85,22 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
     var pinEnabled by remember { mutableStateOf(prefs.pinEnabled) }
     var cloudOn by remember { mutableStateOf(prefs.cloudEnhanceEnabled) }
 
+    // 高精度 OCR 插件状态
+    val pluginStore = remember { OcrPluginStore(context) }
+    var pluginState by remember { mutableStateOf(pluginStore.state()) }
+    var pluginName by remember { mutableStateOf(pluginStore.pluginName()) }
+    var pluginVer by remember { mutableStateOf(pluginStore.pluginVersion()) }
+    var pluginMsg by remember { mutableStateOf<String?>(null) }
+    var pendingManifest by remember { mutableStateOf<OcrPluginManifest?>(null) }
+    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    var importProgress by remember { mutableStateOf(0f) }
+    var importJob by remember { mutableStateOf<Job?>(null) }
+    var showPluginGuide by remember { mutableStateOf(false) }
+    fun refreshPlugin() {
+        pluginState = pluginStore.state(); pluginName = pluginStore.pluginName(); pluginVer = pluginStore.pluginVersion()
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
             scope.launch {
@@ -83,6 +114,19 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
             scope.launch {
                 val r = app.backupManager.importFrom(uri)
                 Toast.makeText(context, r.getOrElse { "导入失败：${it.message}" }, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val pluginPickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val m = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { OcrPluginPackage.readManifestOnly(it) }
+                    }.getOrNull()
+                }
+                if (m == null) pluginMsg = "这个文件不是高精度识别插件。"
+                else { pendingManifest = m; pendingUri = uri }
             }
         }
     }
@@ -140,6 +184,53 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
                 }
             }
 
+            // ---------------- OCR 插件分区 ----------------
+            Text("本地 OCR（基础，始终启用）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            SectionCard {
+                Column {
+                    Text("已启用（内置轻量 OCR）", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                    Text("无需操作；离线基础识别始终可用。", fontSize = 12.sp, color = TextSecondary)
+                }
+            }
+
+            Text("高精度 OCR 插件（可选）", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            SectionCard {
+                Column {
+                    Text(pluginStatusText(pluginState, pluginName, pluginVer), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { pluginPickLauncher.launch(arrayOf("*/*")) },
+                            enabled = !importing,
+                            colors = ButtonDefaults.buttonColors(containerColor = GreenPrimary)
+                        ) { Text("导入插件") }
+                        if (pluginState == OcrPluginState.INSTALLED_ENABLED || pluginState == OcrPluginState.INSTALLED_DISABLED) {
+                            Switch(checked = pluginState == OcrPluginState.INSTALLED_ENABLED, onCheckedChange = { on ->
+                                pluginStore.setEnabled(on)
+                                if (!on) OcrPluginEngineHolder.release()
+                                refreshPlugin()
+                            })
+                        }
+                        if (pluginState != OcrPluginState.NOT_INSTALLED) {
+                            OutlinedButton(onClick = {
+                                pluginStore.delete(); OcrPluginEngineHolder.release(); refreshPlugin(); pluginMsg = "已删除插件"
+                            }) { Text("删除") }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = { showPluginGuide = true }) { Text("获取说明") }
+                    if (importing) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(progress = { importProgress }, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("导入中… ${(importProgress * 100).toInt()}%", fontSize = 12.sp, color = TextSecondary, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { importJob?.cancel() }) { Text("取消") }
+                        }
+                    }
+                    pluginMsg?.let { Text(it, fontSize = 12.sp, color = TextSecondary, modifier = Modifier.padding(top = 6.dp)) }
+                }
+            }
+
             Text("备份与恢复", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -158,7 +249,7 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
             Text("关于", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             SectionCard {
                 Column {
-                    Text("蜥蜴拾错 v1.2.0", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("蜥蜴拾错", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text("本地优先错题本 · 红圈锚点 + 套索手动修正", fontSize = 12.sp, color = TextSecondary)
                     Text("核心四板块完全离线可用；练习/讲解来自本地题库与讲解卡。", fontSize = 12.sp, color = TextSecondary)
                 }
@@ -205,11 +296,131 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
             title = { Text("设置家长 PIN") },
             text = { OutlinedTextField(value = pin, onValueChange = { pin = it }, label = { Text("4 位数字 PIN") }, singleLine = true) },
             confirmButton = {
-                TextButton(onClick = {
-                    if (pin.length >= 4) { appVm.setPin(pin); pinEnabled = true; showPin = false }
-                }) { Text("保存") }
+                TextButton(onClick = { if (pin.length >= 4) { appVm.setPin(pin); pinEnabled = true; showPin = false } }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { showPin = false }) { Text("取消") } }
         )
     }
+
+    // 导入确认（决策点 1）
+    pendingManifest?.let { m ->
+        AlertDialog(
+            onDismissRequest = { pendingManifest = null; pendingUri = null },
+            title = { Text("导入高精度 OCR 插件") },
+            text = {
+                Column {
+                    Text("名称：${m.pluginName}")
+                    Text("版本：${m.pluginVersion}")
+                    Text("大小：${"%.2f".format(m.modelSize / 1e9)} GB")
+                    Text("许可：${m.license}")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingUri
+                    pendingManifest = null; pendingUri = null
+                    if (uri == null) return@TextButton
+                    importJob = scope.launch {
+                        importing = true; importProgress = 0f; pluginMsg = null
+                        val need = (m.modelSize * 1.2).toLong()
+                        if (context.filesDir.usableSpace < need) {
+                            pluginMsg = "手机可用空间不足，请清理后重试（约需 ${"%.1f".format(m.modelSize * 1.2 / 1e9)} GB）。"
+                            importing = false; return@launch
+                        }
+                        val tmp = File(context.cacheDir, "plugin_${System.currentTimeMillis()}.locrp")
+                        try {
+                            withContext(Dispatchers.IO) { copyUriToFile(context, uri, tmp) { p -> importProgress = p } }
+                            val res = withContext(Dispatchers.IO) { OcrPluginPackage.validate(tmp, appVersionCode(context)) }
+                            when (res) {
+                                is PluginReadResult.Ok -> {
+                                    withContext(Dispatchers.IO) { extractModelEntry(tmp, res.manifest.modelFile, pluginStore.modelFile()) }
+                                    pluginStore.saveInstalled(res.manifest)
+                                    refreshPlugin()
+                                    pluginMsg = "已导入并启用：${res.manifest.pluginName}"
+                                }
+                                is PluginReadResult.Error -> pluginMsg = pluginErrorText(res.reason)
+                            }
+                        } catch (e: Throwable) {
+                            pluginMsg = "导入失败，请重试。"
+                        } finally {
+                            tmp.delete()
+                            importing = false; importProgress = 0f
+                        }
+                    }
+                }) { Text("确认导入") }
+            },
+            dismissButton = { TextButton(onClick = { pendingManifest = null; pendingUri = null }) { Text("取消") } }
+        )
+    }
+
+    if (showPluginGuide) {
+        AlertDialog(
+            onDismissRequest = { showPluginGuide = false },
+            title = { Text("获取高精度 OCR 插件") },
+            text = {
+                Column {
+                    Text("1. 打开 GitCode Releases：gitcode.com/TaffyDong/lizard-errorpicker/releases")
+                    Spacer(Modifier.height(6.dp))
+                    Text("2. 下载 lizard-ocr-paddleocr-vl-1.6-1.0.0.locrp")
+                    Spacer(Modifier.height(6.dp))
+                    Text("3. 回到本页点“导入插件”，选择下载的文件即可。")
+                    Spacer(Modifier.height(8.dp))
+                    Text("插件为可选增强；不安装时基础识别照常可用。模型许可：Apache-2.0。", fontSize = 12.sp, color = TextSecondary)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPluginGuide = false }) { Text("知道了") } }
+        )
+    }
+}
+
+private fun pluginStatusText(state: OcrPluginState, name: String, ver: String): String = when (state) {
+    OcrPluginState.NOT_INSTALLED -> "状态：未安装"
+    OcrPluginState.INSTALLED_ENABLED -> "状态：已启用（${name} v${ver}）"
+    OcrPluginState.INSTALLED_DISABLED -> "状态：已停用（${name} v${ver}）"
+    OcrPluginState.CORRUPT -> "状态：需要重新导入（文件损坏或不完整）"
+}
+
+private fun pluginErrorText(reason: PluginError): String = when (reason) {
+    PluginError.NOT_A_PLUGIN -> "这个文件不是高精度识别插件。"
+    PluginError.BAD_SCHEMA -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.MISSING_FIELD -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.UNSAFE_MODEL_NAME -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.MODEL_ENTRY_MISSING -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.SIZE_MISMATCH -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.HASH_MISMATCH -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+    PluginError.VERSION_TOO_LOW -> "这个插件需要更新版本的 App，请先升级 App 后再导入。"
+    PluginError.IO_ERROR -> "这个插件文件已损坏或不完整，请重新下载后再试。"
+}
+
+@Suppress("DEPRECATION")
+private fun appVersionCode(context: Context): Int =
+    runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionCode }.getOrDefault(0)
+
+private fun copyUriToFile(context: Context, uri: Uri, dest: File, onProgress: (Float) -> Unit) {
+    dest.parentFile?.mkdirs()
+    val total = runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.statSize ?: -1L }.getOrDefault(-1L)
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        dest.outputStream().use { out ->
+            val buf = ByteArray(1 shl 20)
+            var read = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                read += n
+                if (total > 0) onProgress((read.toFloat() / total).coerceIn(0f, 1f))
+            }
+        }
+    } ?: error("open stream failed")
+}
+
+private fun extractModelEntry(zipFile: File, entryName: String, dest: File) {
+    dest.parentFile?.mkdirs()
+    val part = File(dest.parentFile, dest.name + ".part")
+    ZipFile(zipFile).use { zip ->
+        val entry = zip.getEntry(entryName) ?: error("model entry missing")
+        zip.getInputStream(entry).use { input -> part.outputStream().use { input.copyTo(it) } }
+    }
+    if (dest.exists()) dest.delete()
+    if (!part.renameTo(dest)) { part.copyTo(dest, overwrite = true); part.delete() }
 }

@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.util.Log
 import com.lizard.errorpicker.data.model.LayoutResult
 import com.lizard.errorpicker.domain.ocr.onnx.OnnxOcrEngine
+import com.lizard.errorpicker.domain.ocr.plugin.FallbackOcrEngine
+import com.lizard.errorpicker.domain.ocr.plugin.HighPrecisionOcrEngine
+import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,6 +61,11 @@ class CloudOcrEngine : OcrEngine {
 }
 
 object OcrEngineFactory {
-    fun local(context: Context): OcrEngine = LocalOcrEngine(context)
+    fun local(context: Context): OcrEngine {
+        val store = OcrPluginStore(context)
+        val high = if (store.isEnabled() && store.modelFile().exists()) HighPrecisionOcrEngine(context) else null
+        val local = LocalOcrEngine(context)
+        return if (high != null) FallbackOcrEngine(high, local) else local
+    }
     fun cloud(): OcrEngine = CloudOcrEngine()
 }
