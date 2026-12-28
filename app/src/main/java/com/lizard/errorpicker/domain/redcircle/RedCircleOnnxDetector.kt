@@ -37,15 +37,11 @@ object YoloPostProcessor {
      * @param sigmoidApplied 类别分数是否已激活
      * @param numClasses 类别数（用于判定布局与截取）
      */
-    fun parse(
-        flat: FloatArray,
-        dims: LongArray,
-        confThreshold: Float,
-        keptClasses: Map<Int, Boolean>,
-        sigmoidApplied: Boolean,
-        numClasses: Int
-    ): List<YoloBox> {
-        if (flat.isEmpty() || dims.isEmpty()) return emptyList()
+    /** 解析输出张量布局：返回 channels / 锚点数 n / 是否 channels-first */
+    private data class OutputLayout(val channels: Int, val n: Int, val channelsFirst: Boolean)
+
+    private fun resolveLayout(dims: LongArray, numClasses: Int): OutputLayout? {
+        if (dims.isEmpty()) return null
         val d = dims.map { it.toInt() }
         val channels: Int
         val n: Int
@@ -60,6 +56,48 @@ object YoloPostProcessor {
             d.size == 2 && d[0] <= d[1] -> { channels = d[0]; n = d[1]; channelsFirst = true }
             else -> { channels = d[1]; n = d[0]; channelsFirst = false }
         }
+        return OutputLayout(channels, n, channelsFirst)
+    }
+
+    /**
+     * 判断输出中的类别分数是否已经过 sigmoid（0..1）。
+     * 只看类别通道（跳过前 4 个框坐标通道）——框坐标是 letterbox 像素值，可达 640，
+     * 若把整个张量一起取 max，会恒 >1 被误判成 logits 再 sigmoid 一次：
+     * 已激活的 0 概率被抬到 0.5，几乎全部锚点都越过置信度阈值，产生大量误检。
+     */
+    fun isSigmoidApplied(flat: FloatArray, dims: LongArray, numClasses: Int): Boolean {
+        val layout = resolveLayout(dims, numClasses) ?: return true
+        val channels = layout.channels
+        val n = layout.n
+        if (channels < 4 + numClasses) return true
+        var maxV = -Float.MAX_VALUE
+        var minV = Float.MAX_VALUE
+        for (idx in 0 until n) {
+            for (c in 4 until 4 + numClasses) {
+                val off = if (layout.channelsFirst) c * n + idx else idx * channels + c
+                if (off < 0 || off >= flat.size) continue
+                val v = flat[off]
+                if (v > maxV) maxV = v
+                if (v < minV) minV = v
+            }
+        }
+        if (maxV == -Float.MAX_VALUE) return true
+        return maxV <= 1.0001f && minV >= -0.0001f
+    }
+
+    fun parse(
+        flat: FloatArray,
+        dims: LongArray,
+        confThreshold: Float,
+        keptClasses: Map<Int, Boolean>,
+        sigmoidApplied: Boolean,
+        numClasses: Int
+    ): List<YoloBox> {
+        if (flat.isEmpty() || dims.isEmpty()) return emptyList()
+        val layout = resolveLayout(dims, numClasses) ?: return emptyList()
+        val channels = layout.channels
+        val n = layout.n
+        val channelsFirst = layout.channelsFirst
         if (channels < 5) return emptyList()
         fun v(c: Int, idx: Int): Float = if (channelsFirst) flat[c * n + idx] else flat[idx * channels + c]
         val boxes = ArrayList<YoloBox>()
@@ -260,9 +298,8 @@ class RedCircleOnnxDetector(private val context: Context) : RedCircleDetector {
                     val dims = out.info.shape
                     val flat = FloatArray(out.floatBuffer.remaining())
                     out.floatBuffer.get(flat)
-                    // 判断是否已 sigmoid：类别分数最大 <=1 视为已激活
-                    val maxV = flat.maxOrNull() ?: 0f
-                    val sigmoidApplied = maxV <= 1.0001f
+                    // 判断是否已 sigmoid：只看类别通道（框坐标是像素值，不能参与判断）
+                    val sigmoidApplied = YoloPostProcessor.isSigmoidApplied(flat, dims, numClasses)
                     val boxes = YoloPostProcessor.parse(flat, dims, CONF, keptClasses, sigmoidApplied, numClasses)
                     val kept = YoloPostProcessor.nms(boxes, IOU)
                     kept.mapNotNull { b ->

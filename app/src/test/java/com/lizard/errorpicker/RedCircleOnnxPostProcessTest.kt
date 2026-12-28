@@ -69,6 +69,27 @@ class RedCircleOnnxPostProcessTest {
     }
 
     @Test
+    fun isSigmoidApplied_ignoresBoxCoordinateChannels() {
+        // 类别分数已是 sigmoid（0..1），但框坐标是 letterbox 像素值（可达 640+）。
+        // 判定时若把框坐标一起算 max，会恒 >1 误判为 logits 再 sigmoid 一次：
+        // 0 概率被抬到 0.5，几乎全部锚点越过阈值 → 一张无红圈的图也会输出大量误检。
+        val (flat, dims) = buildCF(listOf(
+            rec(708.9f, 100f, 40f, 40f, 0.84f, 0.01f),
+            rec(300f, 200f, 50f, 50f, 0f, 0f)
+        ))
+        assertTrue(YoloPostProcessor.isSigmoidApplied(flat, dims, numClasses))
+    }
+
+    @Test
+    fun isSigmoidApplied_detectsLogits() {
+        val (flat, dims) = buildCF(listOf(
+            rec(100f, 120f, 40f, 40f, 5.0f, -3.2f),
+            rec(300f, 200f, 50f, 50f, -1.0f, 0.2f)
+        ))
+        assertEquals(false, YoloPostProcessor.isSigmoidApplied(flat, dims, numClasses))
+    }
+
+    @Test
     fun nms_suppressesOverlapSameClass_keepsDifferentClass() {
         val a = com.lizard.errorpicker.domain.redcircle.YoloBox(100f, 100f, 40f, 40f, 0.9f, 0)
         val b = com.lizard.errorpicker.domain.redcircle.YoloBox(104f, 102f, 40f, 40f, 0.8f, 0) // 高度重叠同类
