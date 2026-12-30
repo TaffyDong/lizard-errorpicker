@@ -57,6 +57,10 @@ import com.lizard.errorpicker.domain.ocr.plugin.OcrPluginStore
 import com.lizard.errorpicker.domain.ocr.plugin.PluginError
 import com.lizard.errorpicker.domain.ocr.plugin.PluginReadResult
 import com.lizard.errorpicker.ui.AppViewModel
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.lizard.errorpicker.domain.cloud.CloudEnhancementConfig
+import com.lizard.errorpicker.domain.cloud.CloudEnhancementManager
+import com.lizard.errorpicker.ui.calibration.CalibrationScreen
 import com.lizard.errorpicker.ui.common.SectionCard
 import com.lizard.errorpicker.ui.theme.GreenLight
 import com.lizard.errorpicker.ui.theme.GreenPrimary
@@ -84,6 +88,10 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
     var showPin by remember { mutableStateOf(false) }
     var pinEnabled by remember { mutableStateOf(prefs.pinEnabled) }
     var cloudOn by remember { mutableStateOf(prefs.cloudEnhanceEnabled) }
+    var showCalibration by remember { mutableStateOf(false) }
+    var showCloudConfig by remember { mutableStateOf(false) }
+    val cloudManager = remember { CloudEnhancementManager(context) }
+    var cloudCfg by remember { mutableStateOf(cloudManager.config()) }
 
     // 高精度 OCR 插件状态
     val pluginStore = remember { OcrPluginStore(context) }
@@ -131,6 +139,11 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
         }
     }
 
+    if (showCalibration) {
+        CalibrationScreen(onBack = { showCalibration = false })
+        return
+    }
+
     Column(Modifier.fillMaxSize().background(SoftBg).verticalScroll(rememberScrollState())) {
         Row(
             Modifier.fillMaxWidth().background(GreenPrimary).padding(horizontal = 4.dp, vertical = 6.dp),
@@ -175,12 +188,23 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
             }
 
             SectionCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("云端增强（默认关闭）", fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text("仅预留接口，离线核心功能不依赖网络", fontSize = 12.sp, color = TextSecondary)
+                Column {
+                    Text("红圈/红叉个人校准", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("本机样本训练轻量校准；未达阈值不影响主检测", fontSize = 12.sp, color = TextSecondary)
+                    OutlinedButton(onClick = { showCalibration = true }) { Text("进入校准") }
+                }
+            }
+
+            SectionCard {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("云端增强（默认关闭）", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("可选；失败/离线自动回退本地，仅上传到你配置的服务", fontSize = 12.sp, color = TextSecondary)
+                        }
+                        Switch(checked = cloudCfg.enabled, onCheckedChange = { on -> cloudCfg = cloudCfg.copy(enabled = on); cloudManager.saveConfig(cloudCfg) })
                     }
-                    Switch(checked = cloudOn, onCheckedChange = { cloudOn = it; prefs.cloudEnhanceEnabled = it })
+                    OutlinedButton(onClick = { showCloudConfig = true }) { Text("配置云端增强…") }
                 }
             }
 
@@ -243,7 +267,7 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f)
                 ) { Text("导入恢复") }
             }
-            Text("备份包含数据库与图片；导入会覆盖当前数据。", fontSize = 12.sp, color = TextSecondary)
+            Text("备份包含数据库、图片与红圈校准数据；导入会覆盖当前数据。", fontSize = 12.sp, color = TextSecondary)
 
             Spacer(Modifier.height(8.dp))
             Text("关于", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
@@ -371,6 +395,11 @@ fun ProfileScreen(appVm: AppViewModel, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { showPluginGuide = false }) { Text("知道了") } }
         )
     }
+    if (showCloudConfig) {
+        CloudConfigDialog(manager = cloudManager, initial = cloudCfg,
+            onDismiss = { showCloudConfig = false },
+            onSaved = { cloudCfg = it; showCloudConfig = false })
+    }
 }
 
 private fun pluginStatusText(state: OcrPluginState, name: String, ver: String): String = when (state) {
@@ -423,4 +452,52 @@ private fun extractModelEntry(zipFile: File, entryName: String, dest: File) {
     }
     if (dest.exists()) dest.delete()
     if (!part.renameTo(dest)) { part.copyTo(dest, overwrite = true); part.delete() }
+}
+
+@Composable
+private fun CloudConfigDialog(
+    manager: CloudEnhancementManager,
+    initial: CloudEnhancementConfig,
+    onDismiss: () -> Unit,
+    onSaved: (CloudEnhancementConfig) -> Unit
+) {
+    var cfg by remember { mutableStateOf(initial) }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("云端增强配置（默认关闭）") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("启用", fontSize = 14.sp)
+                    Spacer(Modifier.weight(1f))
+                    Switch(checked = cfg.enabled, onCheckedChange = { cfg = cfg.copy(enabled = it) })
+                }
+                Text("开启后图片会上传到你配置的第三方服务，请注意隐私与合规。", fontSize = 11.sp, color = TextSecondary)
+                OutlinedTextField(value = cfg.baseUrl, onValueChange = { cfg = cfg.copy(baseUrl = it) }, label = { Text("Base URL，如 https://api.openai.com/v1") }, singleLine = true)
+                OutlinedTextField(value = cfg.apiKey, onValueChange = { cfg = cfg.copy(apiKey = it) }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(value = cfg.model, onValueChange = { cfg = cfg.copy(model = it) }, label = { Text("Model") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("红圈增强", fontSize = 13.sp); Switch(checked = cfg.enhanceRedCircle, onCheckedChange = { cfg = cfg.copy(enhanceRedCircle = it) })
+                    Spacer(Modifier.width(8.dp))
+                    Text("OCR 增强", fontSize = 13.sp); Switch(checked = cfg.enhanceOcr, onCheckedChange = { cfg = cfg.copy(enhanceOcr = it) })
+                }
+                OutlinedTextField(value = cfg.timeoutSec.toString(), onValueChange = { t -> t.toIntOrNull()?.let { cfg = cfg.copy(timeoutSec = it.coerceIn(3, 120)) } }, label = { Text("超时(秒)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        manager.saveConfig(cfg)
+                        scope.launch {
+                            val r = manager.testConnection()
+                            msg = r.fold({ "连接成功" }, { "连接失败（已回退本地）" })
+                        }
+                    }) { Text("测试连接") }
+                    OutlinedButton(onClick = { manager.clearConfig(); val c = manager.config(); cfg = c; onSaved(c) }) { Text("清空配置") }
+                }
+                msg?.let { Text(it, fontSize = 12.sp, color = TextSecondary) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { manager.saveConfig(cfg); onSaved(cfg) }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }

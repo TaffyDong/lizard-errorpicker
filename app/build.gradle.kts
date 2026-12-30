@@ -13,8 +13,8 @@ android {
         applicationId = "com.lizard.errorpicker"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.4.6"
+        versionCode = 17
+        versionName = "1.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
         ndk {
@@ -81,6 +81,12 @@ dependencies {
 
     // 本地 OCR 运行时（锁定稳定版本，不使用动态版本）
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+    // v1.5：云端增强安全存储（EncryptedSharedPreferences）
+    implementation("androidx.security:security-crypto:1.1.0")
+    // v1.5：离线 LaTeX 公式渲染（Markwon + JLaTeXMath），不依赖 CDN
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.noties.markwon:ext-latex:4.6.2")
+    implementation("ru.noties:jlatexmath-android:0.2.0")
     // 高精度 OCR 插件运行时（LiteRT-LM，按需加载外部 .locrp 模型）
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
 

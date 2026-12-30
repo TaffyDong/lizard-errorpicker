@@ -65,3 +65,13 @@
 ## 5. 已知限制
 - `math_dec_step.onnx` 输出词表 652 类，而 `math_meta.tokens` 有 3815 项（上游打包不一致），公式词表覆盖有限，复杂公式可能输出不完整；本任务如实记录，不伪造。
 - 若需商用或严格开源合规，请替换为可完全再分发的模型并重新评估许可。
+
+## 6. 红圈/红叉检测模型（v1.5 新增）
+
+| 文件 | 位置 | 大小 | SHA256 | 许可 |
+|---|---|---|---|---|
+| `redcircle_det.onnx` | `app/src/main/assets/models/` | 55 MB（57,509,868 字节） | `dafd046e963423305f6ac6c3715c6cbae6bceb24f19ecae7314cb5d60d2effd2` | **AGPL-3.0**（Ultralytics YOLO11x 元数据声明） |
+
+- 来源：本项目自训练的 Ultralytics YOLO11x 权重（5 类：错号/斜线/半对/问号/圆圈），经 onnxruntime 动态量化导出为 int8。
+- 元数据 `license = AGPL-3.0 License (https://ultralytics.com/license)`。
+- 对外发布 / 商用前须评估 AGPL-3.0 义务（尤其源码开放义务）或替换为可自由分发的模型。
