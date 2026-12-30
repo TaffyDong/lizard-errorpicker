@@ -11,11 +11,14 @@
 
 Endpoint 规范化 `resolveChatCompletionsUrl`：`.../v1` 或 `.../v1/` → 补 `/chat/completions`；已含 `/chat/completions` 直接去重使用。
 
+模型列表 endpoint `resolveModelsUrl`：`.../v1` 或 `.../v1/` → 补 `/models`；已含 `/models` 直接去重使用；若误传完整 `/chat/completions` 路径会先剥离再拼 `/models`。
+
 ## 3. 客户端（`HttpOpenAiCompatibleClient`，HttpURLConnection，无 okhttp）
 - 标准多模态请求体：`messages[0].content = [text, image_url(data:image/jpeg;base64,...)]`，`temperature=0`，`max_tokens`。
 - `response_format={"type":"json_object"}`；服务返回 400 且与格式相关时，**去掉该字段重试一次**。
 - 解析 `choices[0].message.content`，兼容 ```json 围栏提取纯 JSON。
 - 图片压缩最长边 ~1280、JPEG 80% 再 base64，控制体积。
+- **模型列表**：`listModels()` 使用 `GET {baseUrl}/models`（Bearer 鉴权），解析 `data[].id`（去重、去空、升序）；`CloudJsonUtil.parseModelIds` 负责解析，缺失 `data` 视为非法响应。
 
 ## 4. 增强与回退
 - 红圈增强（`CloudEnhancementManager.enhanceRedCircles`）：发送压缩图，prompt 仅输出 `{"circles":[{"bbox":[x1,y1,x2,y2],"confidence":..}],"crosses":[...]}`（归一化 0~1）；`CloudRedCircleFusion.fuse` 与本地候选 IoU 融合：云端补漏检；冲突时本地高置信（≥0.85，视为 ONNX 高置信）优先，弱/灰区允许云端覆盖；输出复用 `RedCircleCandidate`。

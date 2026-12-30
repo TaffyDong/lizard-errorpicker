@@ -10,6 +10,8 @@ import java.net.URL
 
 interface OpenAiCompatibleClient {
     suspend fun chatVision(imageBase64Jpeg: String, prompt: String, jsonMode: Boolean = true): Result<String>
+    /** 拉取服务端可用模型列表（GET {baseUrl}/models，Bearer 鉴权） */
+    suspend fun listModels(): Result<List<String>>
 }
 
 object CloudJsonUtil {
@@ -43,6 +45,23 @@ object CloudJsonUtil {
         if (start >= 0 && end > start) return s.substring(start, end + 1)
         return s
     }
+
+    /**
+     * 解析 GET /models 响应体为模型 id 列表（去重、去空、升序）。
+     * 标准结构：{"object":"list","data":[{"id":"gpt-4o","object":"model"}, ...]}
+     * 缺失 data 视为非法响应（抛 IOException）；data 为空数组则返回空列表。
+     */
+    fun parseModelIds(responseBody: String): List<String> {
+        val o = JSONObject(responseBody)
+        val data = o.optJSONArray("data") ?: throw IOException("no data")
+        val ids = ArrayList<String>()
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val id = item.optString("id", "").trim()
+            if (id.isNotEmpty() && !ids.contains(id)) ids.add(id)
+        }
+        return ids.sorted()
+    }
 }
 
 /**
@@ -58,6 +77,15 @@ class HttpOpenAiCompatibleClient(
     override suspend fun chatVision(imageBase64Jpeg: String, prompt: String, jsonMode: Boolean): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching { request(imageBase64Jpeg, prompt, jsonMode) }
+        }
+
+    override suspend fun listModels(): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (code, body) = get(CloudEnhancementConfig.resolveModelsUrl(config.baseUrl))
+                if (code !in 200..299) throw IOException("http $code")
+                CloudJsonUtil.parseModelIds(body)
+            }
         }
 
     private fun request(imageBase64Jpeg: String, prompt: String, jsonMode: Boolean): String {
@@ -108,6 +136,25 @@ class HttpOpenAiCompatibleClient(
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Authorization", "Bearer ${config.apiKey}")
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            return code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** GET 请求（用于 /models），返回 (状态码, 响应体) */
+    private fun get(urlStr: String): Pair<Int, String> {
+        val url = URL(urlStr)
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "GET"
+            conn.connectTimeout = connectTimeoutMs
+            conn.readTimeout = readTimeoutMs
+            conn.setRequestProperty("Authorization", "Bearer ${config.apiKey}")
+            conn.setRequestProperty("Accept", "application/json")
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""

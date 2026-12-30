@@ -26,9 +26,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -464,6 +469,9 @@ private fun CloudConfigDialog(
     var cfg by remember { mutableStateOf(initial) }
     var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingModels by remember { mutableStateOf(false) }
+    var modelMenuExpanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("云端增强配置（默认关闭）") },
@@ -475,9 +483,54 @@ private fun CloudConfigDialog(
                     Switch(checked = cfg.enabled, onCheckedChange = { cfg = cfg.copy(enabled = it) })
                 }
                 Text("开启后图片会上传到你配置的第三方服务，请注意隐私与合规。", fontSize = 11.sp, color = TextSecondary)
-                OutlinedTextField(value = cfg.baseUrl, onValueChange = { cfg = cfg.copy(baseUrl = it) }, label = { Text("Base URL，如 https://api.openai.com/v1") }, singleLine = true)
-                OutlinedTextField(value = cfg.apiKey, onValueChange = { cfg = cfg.copy(apiKey = it) }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                OutlinedTextField(value = cfg.model, onValueChange = { cfg = cfg.copy(model = it) }, label = { Text("Model") }, singleLine = true)
+                OutlinedTextField(value = cfg.baseUrl, onValueChange = { cfg = cfg.copy(baseUrl = it); models = emptyList() }, label = { Text("Base URL，如 https://api.openai.com/v1") }, singleLine = true)
+                OutlinedTextField(value = cfg.apiKey, onValueChange = { cfg = cfg.copy(apiKey = it); models = emptyList() }, label = { Text("API Key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedButton(
+                    onClick = {
+                        if (cfg.baseUrl.isBlank() || cfg.apiKey.isBlank()) {
+                            msg = "请先填写 Base URL 和 API Key"
+                        } else {
+                            loadingModels = true; msg = null
+                            scope.launch {
+                                val r = manager.fetchModels(cfg)
+                                loadingModels = false
+                                r.fold(
+                                    { list ->
+                                        models = list
+                                        if (list.isEmpty()) msg = "服务未返回任何模型，请检查 Base URL / API Key"
+                                        else modelMenuExpanded = true
+                                    },
+                                    { e -> msg = "获取模型失败：${e.message ?: e.javaClass.simpleName}" }
+                                )
+                            }
+                        }
+                    },
+                    enabled = !loadingModels
+                ) {
+                    if (loadingModels) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(if (loadingModels) "获取中…" else "获取模型列表")
+                }
+                ExposedDropdownMenuBox(
+                    expanded = modelMenuExpanded,
+                    onExpandedChange = { if (models.isNotEmpty()) modelMenuExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = cfg.model,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Model（下拉选择）") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuExpanded) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(expanded = modelMenuExpanded, onDismissRequest = { modelMenuExpanded = false }) {
+                        models.forEach { m ->
+                            DropdownMenuItem(text = { Text(m) }, onClick = { cfg = cfg.copy(model = m); modelMenuExpanded = false })
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("红圈增强", fontSize = 13.sp); Switch(checked = cfg.enhanceRedCircle, onCheckedChange = { cfg = cfg.copy(enhanceRedCircle = it) })
                     Spacer(Modifier.width(8.dp))

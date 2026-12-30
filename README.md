@@ -253,4 +253,4 @@ export GRADLE_USER_HOME=/workspace/.gradle-home
 - **个人本地校准（可选）**：设置页「红圈/红叉个人校准」，本机样本训练轻量 MLP（未达阈值不影响主检测），支持导出/导入 `redcircle_calib_v1.zip` 与重置。
 - **OCR 数学公式显示**：`$...$` / `$$...$$` 用 Markwon + JLaTeXMath **离线**渲染，详情页题干已接入，失败回退原文。
 - **OCR 字符白名单**：输出仅保留中英文/数字/数学符号/希腊字母/LaTeX 命令字符，过滤假名/谚文/西里尔；不改变存储与备份结构。
-- **OpenAI 兼容云端增强（默认关闭）**：设置页可配置 Base URL / API Key / Model 等；红圈与 OCR 可选增强，超时/401/非 JSON/`response_format` 400 均回退本地，API Key 不明文打印。详见 `docs/CLOUD_ENHANCEMENT.md`。
+- **OpenAI 兼容云端增强（默认关闭）**：设置页可配置 Base URL / API Key，**模型从服务端 `GET /models` 自动拉取后下拉选择**（无需手填模型名）；红圈与 OCR 可选增强，超时/401/非 JSON/`response_format` 400 均回退本地，API Key 不明文打印。详见 `docs/CLOUD_ENHANCEMENT.md`。

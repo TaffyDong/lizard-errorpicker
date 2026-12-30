@@ -77,6 +77,17 @@ class CloudEnhancementManager(context: Context) {
             .chatVision(onePixelJpeg(), "ping", jsonMode = false).map { "连接成功" }
     }
 
+    /**
+     * 拉取服务端可用模型列表：使用传入的当前配置（无需先保存），仅需 baseUrl + apiKey。
+     * 调用 OpenAI 兼容的 GET {baseUrl}/models，解析 data[].id。
+     */
+    suspend fun fetchModels(cfg: CloudEnhancementConfig = store.load()): Result<List<String>> {
+        if (cfg.baseUrl.isBlank() || cfg.apiKey.isBlank())
+            return Result.failure(IllegalStateException("请先填写 Base URL 和 API Key"))
+        return HttpOpenAiCompatibleClient(cfg.copy(enabled = true), connectTimeoutMs = 10000, readTimeoutMs = 10000)
+            .listModels()
+    }
+
     suspend fun enhanceRedCircles(local: List<RedCircleCandidate>, bitmap: Bitmap): List<RedCircleCandidate> {
         val cfg = store.load()
         if (!cfg.usable || !cfg.enhanceRedCircle) return local

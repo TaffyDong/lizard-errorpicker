@@ -22,5 +22,18 @@ data class CloudEnhancementConfig(
             if (u.endsWith("/chat/completions")) return u
             return "$u/chat/completions"
         }
+
+        /**
+         * 模型列表 endpoint 规范化：/v1 或 /v1/ → 拼 /models；
+         * 若传入的是完整 /chat/completions 路径则先剥离，再拼 /models（去重）。
+         */
+        fun resolveModelsUrl(baseUrl: String): String {
+            var u = baseUrl.trim()
+            if (u.isEmpty()) return ""
+            u = u.trimEnd('/')
+            if (u.endsWith("/models")) return u
+            if (u.endsWith("/chat/completions")) u = u.removeSuffix("/chat/completions").trimEnd('/')
+            return "$u/models"
+        }
     }
 }

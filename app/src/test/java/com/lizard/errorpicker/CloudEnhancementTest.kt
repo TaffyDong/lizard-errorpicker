@@ -3,6 +3,7 @@ package com.lizard.errorpicker
 import com.lizard.errorpicker.data.model.NormRect
 import com.lizard.errorpicker.data.model.RedCircleCandidate
 import com.lizard.errorpicker.domain.cloud.CloudEnhancementConfig
+import com.lizard.errorpicker.domain.cloud.CloudJsonUtil
 import com.lizard.errorpicker.domain.cloud.CloudRedCircleFusion
 import com.lizard.errorpicker.domain.cloud.HttpOpenAiCompatibleClient
 import kotlinx.coroutines.runBlocking
@@ -141,5 +142,53 @@ class CloudEnhancementTest {
         assertEquals(3, out.size)
         assertTrue(out.any { it.confidence >= 0.95f && !it.isCross })
         assertTrue(out.any { it.isCross && it.confidence >= 0.9f })
+    }
+
+    @Test
+    fun resolveModelsUrl_normalizesBaseUrl() {
+        assertEquals("https://a/v1/models", CloudEnhancementConfig.resolveModelsUrl("https://a/v1"))
+        assertEquals("https://a/v1/models", CloudEnhancementConfig.resolveModelsUrl("https://a/v1/"))
+        assertEquals("https://a/v1/models", CloudEnhancementConfig.resolveModelsUrl("https://a/v1/models"))
+        assertEquals("https://a/v1/models", CloudEnhancementConfig.resolveModelsUrl("https://a/v1/models/"))
+        // 传入完整 chat/completions 路径时先剥离再拼 /models
+        assertEquals("https://a/v1/models", CloudEnhancementConfig.resolveModelsUrl("https://a/v1/chat/completions"))
+        assertEquals("", CloudEnhancementConfig.resolveModelsUrl(""))
+    }
+
+    @Test
+    fun parseModelIds_dedupes_sorts_skipsBlank() {
+        val body = "{\"object\":\"list\",\"data\":[" +
+            "{\"id\":\"b-model\"},{\"id\":\"a-model\"},{\"id\":\"b-model\"},{\"id\":\"\"},{\"object\":\"model\"}]}"
+        assertEquals(listOf("a-model", "b-model"), CloudJsonUtil.parseModelIds(body))
+    }
+
+    @Test
+    fun parseModelIds_missingData_throws() {
+        var failed = false
+        try { CloudJsonUtil.parseModelIds("{\"object\":\"list\"}") } catch (e: Exception) { failed = true }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun parseModelIds_emptyData_returnsEmpty() {
+        assertTrue(CloudJsonUtil.parseModelIds("{\"object\":\"list\",\"data\":[]}").isEmpty())
+    }
+
+    @Test
+    fun client_listModels_normalResponse() {
+        val body = "{\"object\":\"list\",\"data\":[{\"id\":\"gpt-4o\"},{\"id\":\"gpt-4o-mini\"}]}"
+        MockHttpServer { _, _ -> 200 to body }.use { srv ->
+            val r = runBlocking { HttpOpenAiCompatibleClient(cfg(srv.port)).listModels() }
+            assertTrue(r.isSuccess)
+            assertEquals(listOf("gpt-4o", "gpt-4o-mini"), r.getOrThrow())
+        }
+    }
+
+    @Test
+    fun client_listModels_401_fails() {
+        MockHttpServer { _, _ -> 401 to "unauthorized" }.use { srv ->
+            val r = runBlocking { HttpOpenAiCompatibleClient(cfg(srv.port)).listModels() }
+            assertTrue(r.isFailure)
+        }
     }
 }
